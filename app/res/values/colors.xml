@@ -2,20 +2,19 @@
 <resources>
     <color name="ic_launcher_background">#000000</color>
 
-    <!-- The app's one palette: SettingsActivity, SetupActivity and every dialog. A screen
-         names a role, never a raw colour, so the whole app can change together. -->
-    <color name="bg">#FF000000</color>
-    <color name="card">#FF1C1C1E</color>
-    <color name="line">#FF38383A</color>
-    <color name="text_primary">#FFF5F5F7</color>
-    <color name="text_secondary">#FF8E8E93</color>
-    <color name="accent">#FF3DDC84</color>
-    <color name="ok">#FF3DDC84</color>
-    <color name="warn">#FFFFB340</color>
-    <color name="error">#FFFF453A</color>
+    <!-- Flat, low-chroma: black, graphite and one amber accent. -->
+    <color name="bg">#FF0B0B0C</color>
+    <color name="card">#FF141416</color>
+    <color name="line">#FF2A2A2E</color>
+    <color name="text_primary">#FFE9E9EC</color>
+    <color name="text_secondary">#FF8C8C92</color>
+    <color name="accent">#FFE3B341</color>
+    <color name="ok">#FF8FBF7F</color>
+    <color name="warn">#FFE3B341</color>
+    <color name="error">#FFE06C75</color>
 
-    <!-- The glass the install history and the guest quick actions float on. -->
-    <color name="glass_top">#F0434A57</color>
-    <color name="glass_bottom">#F51C1E27</color>
-    <color name="glass_line">#77FFFFFF</color>
+    <!-- The sheets now use the flat card colour; kept so old references still resolve. -->
+    <color name="glass_top">#FF141416</color>
+    <color name="glass_bottom">#FF141416</color>
+    <color name="glass_line">#FF2A2A2E</color>
 </resources>

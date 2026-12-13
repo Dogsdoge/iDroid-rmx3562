@@ -363,9 +363,6 @@ public final class SettingsActivity extends Activity {
         head.setOrientation(LinearLayout.VERTICAL);
         head.setGravity(Gravity.CENTER_HORIZONTAL);
         head.setPadding(0, dp(16), 0, dp(8));
-        ImageView icon = new ImageView(this);
-        icon.setImageDrawable(getApplicationInfo().loadIcon(getPackageManager()));
-        head.addView(icon, new LinearLayout.LayoutParams(dp(88), dp(88)));
         TextView name = label(head, "iDroid", 24, WHITE);
         name.setTypeface(Typeface.DEFAULT_BOLD);
         name.setPadding(0, dp(10), 0, 0);

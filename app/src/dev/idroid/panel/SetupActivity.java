@@ -424,9 +424,6 @@ public final class SetupActivity extends Activity {
         }
         askGpu();
         if (gpu == null || gpuFor != Device.current(this)) {
-            ProgressBar spinner = new ProgressBar(this);
-            spinner.setIndeterminateTintList(ColorStateList.valueOf(GREEN));
-            body.addView(spinner, wrap(dp(16)));
             text(body, getString(R.string.gpu_checking), 15, GREY);
             next.setEnabled(false);
             return;
@@ -707,9 +704,6 @@ public final class SetupActivity extends Activity {
             // The GPU step was not gone through (a guide reopened with the firmware installed):
             // asked for here, a moment, then the step says all it has to or goes on.
             askGpu();
-            ProgressBar spinner = new ProgressBar(this);
-            spinner.setIndeterminateTintList(ColorStateList.valueOf(GREEN));
-            body.addView(spinner, wrap(dp(16)));
             text(body, getString(R.string.gpu_checking), 15, GREY);
             next.setEnabled(false);
         }

@@ -118,9 +118,8 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     /** Android caps system back-gesture exclusion to 200 dp vertically per edge. */
     private static final float GESTURE_EXCLUSION_HEIGHT_DP = 200f;
     private static final float GESTURE_EXCLUSION_WIDTH_DP = 48f;
-    private static final long SPLASH_AFTER_MS = 300, SPLASH_FADE_MS = 500;
+    private static final long SPLASH_AFTER_MS = 300, SPLASH_FADE_MS = 1;
     /** How wide the robot is, of the panel. */
-    private static final float SPLASH_WIDTH = 0.22f;
     /** How long iOS may take to say it is ready, once there (the first boot of a Data volume takes minutes). */
     private static final long READY_AT_LATEST_MS = 120_000;
     /** A watch's system has nothing of ours in it to say so: it is taken to be up this long after it is there. */
@@ -200,7 +199,6 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     private final Object drawLock = new Object();  // one drawing at a time: the link's thread, the main one, a boot's
     private PanelLink link;
 
-    private final BootAnimation animation = new BootAnimation();
     private long downSince = SystemClock.uptimeMillis();  // guarded by lock; when iOS was last seen missing
     private long splashStart;          // guarded by lock; when the animation began, 0 while it is not shown
     private long splashFade;           // guarded by lock; when it began to fade into the picture, or 0
@@ -605,7 +603,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                             // the GPU's layer is over it and fades in instead (placeLayer), the animation
                             // whole under it.
                             if (frame != null && panelOn && shown > 0) c.drawBitmap(frame, null, screen, bitmapPaint);
-                            if (splashStart != 0) drawSplash(c, splashTime(now), frame != null ? 1 - shown : 1);
+                            if (splashStart != 0) drawSplash(c);
                         }
                         c.restore();
                     } finally {
@@ -814,17 +812,12 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             long now = SystemClock.uptimeMillis();
             boolean up = up(now);
             moving = (surfaceReady || externalHolder != null) && (splashStart == 0 ? !up
-                    : splashFade != 0 || up || now - splashStart < (long) (BootAnimation.INTRO * 1000));
+                    : splashFade != 0 || up);
         }
         if (moving && !ticking) {
             ticking = true;
             Choreographer.getInstance().postFrameCallback(tick);
         }
-    }
-
-    /** How far into its story the animation is at `now`, in seconds: it holds still at the end. Holds lock. */
-    private float splashTime(long now) {
-        return Math.min(BootAnimation.INTRO, (now - splashStart) / 1000f);
     }
 
     /**
@@ -836,7 +829,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             splashFade = 0;
             if (splashStart == 0 && now - downSince >= SPLASH_AFTER_MS) splashStart = now;
         } else if (splashStart != 0) {
-            if (splashFade == 0 && homeShown(now) && now - splashStart >= (long) (BootAnimation.INTRO * 1000))
+            if (splashFade == 0 && homeShown(now) && now - splashStart >= 0)
                 splashFade = now;
             if (splashFade != 0 && now - splashFade >= SPLASH_FADE_MS) splashStart = splashFade = 0;
         }
@@ -868,25 +861,23 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         return splashFade == 0 ? 0 : Math.min(1, (float) (now - splashFade) / SPLASH_FADE_MS);
     }
 
-    /** The animation `t` seconds in, over the panel; under it, once its story is told, the status. */
-    private void drawSplash(Canvas c, float t, float opacity) {
-        int saved = opacity < 1 ? c.saveLayerAlpha(screen, (int) (255 * opacity)) : c.save();
+    /** A static boot screen: the name, the boot's word, and nothing moving. */
+    private void drawSplash(Canvas c) {
         c.drawColor(Color.BLACK);
-        float unit = screen.width() * SPLASH_WIDTH / BootAnimation.WIDTH;
-        float cy = screen.centerY() - (BootAnimation.TOP + BootAnimation.BOTTOM) / 2 * unit;
-        animation.draw(c, screen.centerX(), cy, unit, t);
-        float told = Math.max(0, Math.min(1, (t - BootAnimation.INTRO + 0.6f) / 0.6f));
-        if (told > 0) {
-            float y = cy + BootAnimation.BOTTOM * unit + screen.width() * 0.14f;
-            textPaint.setAlpha((int) (200 * told));
-            textPaint.setTextSize(screen.width() * 0.045f);
-            c.drawText(status, screen.centerX(), y, textPaint);
+        textPaint.setAlpha(255);
+        textPaint.setTextAlign(Paint.Align.CENTER);
+        textPaint.setColor(0xFFE9E9EC);
+        textPaint.setTextSize(screen.width() * 0.085f);
+        c.drawText("iDroid", screen.centerX(), screen.centerY() - screen.width() * 0.03f, textPaint);
+        if (!status.isEmpty()) {
+            textPaint.setColor(0xFF8C8C92);
+            textPaint.setTextSize(screen.width() * 0.04f);
+            c.drawText(status, screen.centerX(), screen.centerY() + screen.width() * 0.06f, textPaint);
+        }
+        if (!statusDetail.isEmpty()) {
             textPaint.setTextSize(screen.width() * 0.03f);
-            // The detail is a line of the log: a boot's failure can be longer than the panel is
-            // wide, and its start - the process and its signal - is what is looked for. Two
-            // lines, the second cut short, rather than one that loses both ends.
             float room = screen.width() * 0.92f;
-            String said = statusDetail;  // one read: a boot's word can land meanwhile
+            String said = statusDetail;
             android.text.TextPaint line = new android.text.TextPaint(textPaint);
             line.setTextAlign(Paint.Align.LEFT);
             android.text.StaticLayout detail = android.text.StaticLayout.Builder
@@ -896,11 +887,10 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                     .setEllipsize(android.text.TextUtils.TruncateAt.END)
                     .build();
             c.save();
-            c.translate(screen.centerX() - room / 2, y + screen.width() * 0.07f - line.getTextSize());
+            c.translate(screen.centerX() - room / 2, screen.centerY() + screen.width() * 0.12f);
             detail.draw(c);
             c.restore();
         }
-        c.restoreToCount(saved);
     }
 
     // ---- the link (its reader thread) ----

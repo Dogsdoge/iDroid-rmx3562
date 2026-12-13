@@ -11,6 +11,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -116,17 +117,12 @@ final class Ui {
      */
     LinearLayout card(LinearLayout body, String heading, int stroke) {
         if (heading != null) {
-            TextView h = label(body, heading.toUpperCase(Locale.getDefault()), 13, textSecondary);
-            h.setPadding(dp(16), dp(24), dp(16), 0);
+            TextView h = label(body, heading, 12, textSecondary);
+            h.setPadding(dp(16), dp(20), dp(16), 0);
         }
         LinearLayout g = new LinearLayout(a);
         g.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bgDrawable = new GradientDrawable();
-        bgDrawable.setColor(card);
-        bgDrawable.setCornerRadius(radius);
-        if (stroke != 0) bgDrawable.setStroke(dp(2), stroke);
-        g.setBackground(bgDrawable);
-        g.setClipToOutline(true);
+        g.setBackgroundColor(card);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(heading != null ? 8 : 20);
@@ -254,10 +250,7 @@ final class Ui {
         TextView t = text(parent, s, 12, textPrimary, dp(12));
         t.setTypeface(Typeface.MONOSPACE);
         t.setTextIsSelectable(true);
-        GradientDrawable bgDrawable = new GradientDrawable();
-        bgDrawable.setColor(card);
-        bgDrawable.setCornerRadius(dp(8));
-        t.setBackground(bgDrawable);
+        t.setBackgroundColor(card);
         t.setPadding(dp(12), dp(10), dp(12), dp(10));
         return t;
     }
@@ -280,8 +273,10 @@ final class Ui {
         b.setText(words(label));
         b.setAllCaps(false);
         b.setOnClickListener(click);
-        b.setBackgroundTintList(ColorStateList.valueOf(card));
-        b.setTextColor(accent);
+        b.setBackground(flat(card, line));
+        b.setTextColor(textPrimary);
+        b.setStateListAnimator(null);
+        b.setMinHeight(dp(44));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(8);
@@ -293,16 +288,18 @@ final class Ui {
     /** The guide's forward button: filled with the accent. */
     void primary(Button b) {
         b.setAllCaps(false);
-        b.setBackgroundTintList(ColorStateList.valueOf(accent));
+        b.setBackground(flat(accent, 0));
         b.setTextColor(Color.BLACK);
+        b.setStateListAnimator(null);
         b.setMinWidth(dp(120));
     }
 
     /** The guide's back button: flat, in the secondary grey. */
     void flat(Button b) {
         b.setAllCaps(false);
-        b.setBackgroundTintList(ColorStateList.valueOf(bg));
+        b.setBackground(flat(bg, line));
         b.setTextColor(textSecondary);
+        b.setStateListAnimator(null);
     }
 
     // ---- the pieces both screens reach for ----
@@ -337,8 +334,17 @@ final class Ui {
     }
 
     private Drawable ripple() {
-        return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), null,
-                new ColorDrawable(textPrimary));
+        StateListDrawable d = new StateListDrawable();
+        d.addState(new int[] {android.R.attr.state_pressed}, new ColorDrawable(0x22FFFFFF));
+        d.addState(new int[0], new ColorDrawable(Color.TRANSPARENT));
+        return d;
+    }
+
+    private Drawable flat(int fill, int stroke) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(fill);
+        if (stroke != 0) g.setStroke(dp(1), stroke);
+        return g;
     }
 
     // ---- the glass sheet (the install history, the guest quick actions) ----
@@ -348,8 +354,7 @@ final class Ui {
      * install history and the guest quick actions both use this one, so the two read alike.
      */
     GradientDrawable sheet(int radius) {
-        return glass(radius, a.getColor(R.color.glass_top), a.getColor(R.color.glass_bottom),
-                a.getColor(R.color.glass_line));
+        return glass(radius, card, card, line);
     }
 
     /**
@@ -360,11 +365,10 @@ final class Ui {
     }
 
     private static GradientDrawable glass(int radius, int top, int bottom, int stroke) {
-        GradientDrawable bgDrawable = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[] {top, bottom});
-        bgDrawable.setCornerRadius(radius);
-        bgDrawable.setStroke(1, stroke);
-        return bgDrawable;
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(top);
+        if (stroke != 0) g.setStroke(1, stroke);
+        return g;
     }
 
     /**
