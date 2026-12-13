@@ -27,7 +27,7 @@ import java.io.InputStream;
  * own (AndroidManifest.xml), so that opening it leaves iOS's where it is.
  */
 public final class SettingsActivity extends Activity {
-    private enum Page { MAIN, ABOUT, LICENSES, TEXT }
+    private enum Page { MAIN, ABOUT, LICENSES, TEXT, INTERFACES }
 
     private Ui ui;
     private int WHITE, GREY, GREEN, RED;  // the palette (Ui), under the names the code reads
@@ -154,6 +154,7 @@ public final class SettingsActivity extends Activity {
             case ABOUT: about(); break;
             case LICENSES: licenses(); break;
             case TEXT: text(); break;
+            case INTERFACES: interfaces(); break;
         }
     }
 
@@ -266,6 +267,8 @@ public final class SettingsActivity extends Activity {
         row(g, getString(R.string.exit_title), getString(R.string.exit_detail), v -> ExitReport.preview(this));
         if (Device.current(this).ios())
             row(g, getString(R.string.crashes_title), getString(R.string.crashes_detail), v -> showCrashes());
+        g = group(getString(R.string.interfaces_group));
+        row(g, getString(R.string.interfaces_title), getString(R.string.interfaces_detail), v -> go(Page.INTERFACES));
         g = group(null);
         row(g, getString(R.string.settings_about), null, v -> go(Page.ABOUT));
         row(g, getString(R.string.settings_licenses), null, v -> go(Page.LICENSES));
@@ -340,6 +343,18 @@ public final class SettingsActivity extends Activity {
             hint = getString(R.string.phone_next_boot);
             render();
         });
+    }
+
+    private void interfaces() {
+        title.setText(R.string.interfaces_title);
+        LinearLayout g = group(getString(R.string.interfaces_version, HostInterfaces.VERSION));
+        for (HostInterfaces.Entry e : HostInterfaces.entries()) {
+            int status = HostInterfaces.status(this, e);
+            int color = status == R.string.interface_available ? GREEN
+                    : status == R.string.interface_planned ? GREY : ui.warn;
+            ui.noteRow(g, getString(e.label), getString(status), color);
+        }
+        ui.footer(g, getString(R.string.interfaces_footer));
     }
 
     private void about() {

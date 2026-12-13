@@ -46,6 +46,13 @@ final class Kernel {
         return new File(home(c), "root/sbin/launchd").exists();
     }
 
+    /** Whether a system answers now, including one an earlier app process booted. */
+    static synchronized boolean running(Context c) {
+        if (process != null && process.isAlive()) return true;
+        panelPort = savedPort(c);
+        return panelAnswers();
+    }
+
     /** Boots iOS unless it is running already (from this or an earlier app process). */
     static synchronized State boot(Context c) {
         if (!hasFirmware(c)) return State.NO_FIRMWARE;

@@ -64,6 +64,7 @@ std::atomic<bool (*)(Picture*)> g_scanout_lock{nullptr};
 std::atomic<void (*)()> g_scanout_unlock{nullptr};
 bool g_power = true;
 uint32_t g_sensor_us[kSensors + 1] = {};  // by Sensor: how often iOS wants its samples, 0 none (under g_lock)
+Interfaces g_interfaces;  // the last 'IDCP' packet, under g_lock
 // A client of the panel link: the app that shows the panel, a tool beside it (tools/panel.py).
 struct PanelClient {
   int fd;
@@ -158,6 +159,13 @@ void* touch_main(void* arg) {
     } else if (magic == kNoPicturesMagic) {
       pthread_mutex_lock(&g_lock);
       client->host_shown = w[0] == 0;
+      pthread_mutex_unlock(&g_lock);
+      continue;
+    } else if (magic == kInterfacesMagic) {
+      pthread_mutex_lock(&g_lock);
+      g_interfaces.version = w[0];
+      g_interfaces.supported = w[1];
+      g_interfaces.available = w[2];
       pthread_mutex_unlock(&g_lock);
       continue;
     } else {
@@ -1164,6 +1172,13 @@ void torch_after_fork(bool child) {
 }
 
 void set_input_sink(InputSink sink) { g_sink.store(sink); }
+
+Interfaces interfaces() {
+  pthread_mutex_lock(&g_lock);
+  Interfaces i = g_interfaces;
+  pthread_mutex_unlock(&g_lock);
+  return i;
+}
 
 void power(bool on) {
   pthread_mutex_lock(&g_lock);

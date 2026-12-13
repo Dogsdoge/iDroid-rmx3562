@@ -84,6 +84,37 @@ extern int g_refresh_hz;  // --refresh: the panel's refresh rate
 enum Sensor : int { kAccelerometer = 1, kGyro = 2, kMagnetometer = 3, kDeviceMotion = 4, kOrientation = 5 };
 inline constexpr int kSensors = 5;
 
+// ---- host interfaces ---------------------------------------------------------------
+// The optional data the app can offer the guest. The app sends one 20-byte 'IDCP' packet on
+// each connection: version, a bit for what this build implements, and a bit for what its
+// hardware and permissions make available now. The bits are stable across versions; a bit
+// whose meaning changes gets a new one. ikernel keeps the last packet and exposes it to the
+// guest as kern.idroid.interfaces.{version,supported,available} (all i32, read-only).
+inline constexpr uint32_t kInterfacesVersion = 1;
+inline constexpr uint32_t kInterfacesMagic = 0x50434449;  // 'IDCP' (little-endian 'IDCP')
+enum Interface : uint32_t {
+  kInterfaceMotion = 1u << 0,         // accelerometer/gyro/magnetometer/device motion (the existing link)
+  kInterfaceAmbientLight = 1u << 1,
+  kInterfaceProximity = 1u << 2,
+  kInterfaceBarometer = 1u << 3,
+  kInterfaceStepCounter = 1u << 4,
+  kInterfaceMicrophone = 1u << 5,
+  kInterfaceLocation = 1u << 6,
+  kInterfaceWifi = 1u << 7,
+  kInterfaceCellular = 1u << 8,
+  kInterfaceBluetooth = 1u << 9,
+  kInterfaceNfc = 1u << 10,
+  kInterfaceNotifications = 1u << 11,
+  kInterfacePhotos = 1u << 12,
+  kInterfaceCameraVideo = 1u << 13,
+  kInterfaceRootInfo = 1u << 14,
+};
+struct Interfaces {
+  uint32_t version = 0, supported = 0, available = 0;  // version 0: no app has said yet
+};
+// The last packet (zeros before the first). The guest reads the same through sysctl.
+Interfaces interfaces();
+
 struct Input {
   enum Kind : uint32_t { kTouch, kKey, kDisconnected, kWheel, kSensor, kDeviceMotion, kPointer } kind;
   int source;  // panel connection that owns the contact until lift or disconnect

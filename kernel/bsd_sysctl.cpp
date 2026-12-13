@@ -12,6 +12,7 @@
 
 #include "commpage.h"
 #include "darwin.h"
+#include "hostlink.h"
 #include "identity.h"
 #include "loader.h"
 #include "log.h"
@@ -116,6 +117,9 @@ const Entry kEntries[] = {
     {"kern.bootargs", {0}, [] { return str(""); }},
     {"kern.osbuildconfig", {0}, [] { return str("user"); }},
     {"kern.dyld_flags", {0}, [] { return i64(0); }},
+    {"kern.idroid.interfaces.version", {0}, [] { return i32(idroid::hostlink::interfaces().version); }},
+    {"kern.idroid.interfaces.supported", {0}, [] { return i32(idroid::hostlink::interfaces().supported); }},
+    {"kern.idroid.interfaces.available", {0}, [] { return i32(idroid::hostlink::interfaces().available); }},
     {"hw.osenvironment", {0}, [] { return str(""); }},
     {"hw.target", {0}, [] { return str(loader::is_macos() ? "J313AP" : identity::get().board); }},
     {"hw.jetsam_properties_product_type", {0}, [] { return str(loader::is_macos() ? "J313" : identity::get().target_type); }},

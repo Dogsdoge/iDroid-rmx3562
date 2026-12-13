@@ -267,7 +267,7 @@ public final class SetupActivity extends Activity {
                 switching = false;
                 if (isFinishing() || isDestroyed()) return;
                 if (!Setup.needed(app)) {  // set up already: the app opens as it
-                    startActivity(new Intent(app, MainActivity.class)
+                    startActivity(new Intent(app, HomeActivity.class)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
                     finish();
                 } else {
@@ -764,7 +764,7 @@ public final class SetupActivity extends Activity {
         next.setEnabled(firmware);
         next.setOnClickListener(v -> {
             Setup.markDone(this);
-            startActivity(new Intent(this, MainActivity.class));
+            startActivity(new Intent(this, HomeActivity.class));
             finish();
         });
     }

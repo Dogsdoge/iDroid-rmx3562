@@ -30,6 +30,7 @@ final class PanelLink {
     private static final int SENSOR_RATE = 0x52534449;  // 'IDSR'
     private static final int SENSOR = 0x4E534449;       // 'IDSN'
     private static final int DEVICE_MOTION = 0x4D444449;  // 'IDDM'
+    private static final int INTERFACES = 0x50434449;  // 'IDCP'
 
     static final int DOWN = 0, MOVE = 1, UP = 2, CANCEL = 3;
     static final int POINTER_ABSOLUTE = 1;
@@ -197,6 +198,11 @@ final class PanelLink {
                 }
                 // The pictures the GPU's host shows come as its buffers (DisplayLink), not here.
                 if (DisplayLink.LOADED) send(packet(NO_PICTURES).putInt(1).putInt(0).putInt(0).putInt(0));
+                // What this build offers the guest (kernel/hostlink.h: 'IDCP').
+                send(packet(INTERFACES).putInt(HostInterfaces.VERSION)
+                        .putInt(HostInterfaces.supported())
+                        .putInt(HostInterfaces.available(context))
+                        .putInt(0));
                 sendRinger();
                 listener.onConnection(this, true);
                 notified = true;

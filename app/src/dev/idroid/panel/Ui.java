@@ -231,6 +231,10 @@ final class Ui {
      * under it, with no chevron and nothing to tap (the start notice's "what to expect").
      */
     void noteRow(LinearLayout group, CharSequence title, CharSequence detail) {
+        noteRow(group, title, detail, warn);
+    }
+
+    void noteRow(LinearLayout group, CharSequence title, CharSequence detail, int detailColor) {
         separator(group);
         LinearLayout r = new LinearLayout(a);
         r.setOrientation(LinearLayout.VERTICAL);
@@ -239,7 +243,7 @@ final class Ui {
         l.setTypeface(Typeface.DEFAULT_BOLD);
         l.setText(words(title));
         if (detail != null) {
-            TextView d = label(r, detail, 14, warn);
+            TextView d = label(r, detail, 14, detailColor);
             d.setText(words(detail));
         }
         group.addView(r);
