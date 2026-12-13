@@ -20,8 +20,8 @@ jobs:
     env:
       ANDROID_HOME: ${{ github.workspace }}/android-sdk
       ANDROID_NDK: ${{ github.workspace }}/android-sdk/ndk/29.0.14206865
-      OFFICIAL_APK_URL: https://github.com/tiann/iDroid/releases/download/v0.7/iDroid-v0.7.apk
-      OFFICIAL_APK_SHA256: 100c5b106f71d7c639e3990936486906027d3692b9f35cfd40ad8769b68520b8
+      OFFICIAL_APK_URL: https://github.com/tiann/iDroid/releases/download/v0.7.1/iDroid-v0.7.1.apk
+      OFFICIAL_APK_SHA256: 3efc60c073416c7b2c94468dd976b61822ce7494e96ad98542eaa8526798588c
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,7 +49,7 @@ jobs:
           test -f "$ANDROID_HOME/platforms/android-36/android.jar"
           test -d "$ANDROID_NDK"
 
-      - name: Prebuilt parts from the official v0.7 APK
+      - name: Prebuilt parts from the official v0.7.1 APK
         run: |
           curl -fsSL -o official.apk "$OFFICIAL_APK_URL"
           echo "$OFFICIAL_APK_SHA256  official.apk" | sha256sum -c -
