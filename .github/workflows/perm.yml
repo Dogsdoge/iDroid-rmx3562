@@ -1,0 +1,9 @@
+name: perm
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  hi:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ok
