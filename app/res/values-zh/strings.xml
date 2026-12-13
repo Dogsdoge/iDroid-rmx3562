@@ -286,4 +286,11 @@
     <string name="console_log_kernel">ikernel.log（最后 40 行）</string>
     <string name="console_log_gpu">gpu-host.log（最后 40 行）</string>
     <string name="console_no_log">没有日志</string>
+    <string name="home_firmware">固件</string>
+    <string name="home_firmware_detail">安装或重新准备 iOS 固件（10.8 GB）</string>
+    <string name="home_tab_home">首页</string>
+    <string name="home_tab_console">控制台</string>
+    <string name="home_tab_settings">设置</string>
+    <string name="home_setup_needed">需要完成首次设置</string>
+    <string name="home_finish_setup">完成设置</string>
 </resources>

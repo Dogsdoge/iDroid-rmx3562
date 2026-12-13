@@ -297,4 +297,11 @@
     <string name="console_log_kernel">ikernel.log (last 40 lines)</string>
     <string name="console_log_gpu">gpu-host.log (last 40 lines)</string>
     <string name="console_no_log">No log yet</string>
+    <string name="home_firmware">Firmware</string>
+    <string name="home_firmware_detail">Install or prepare the iOS firmware (10.8 GB)</string>
+    <string name="home_tab_home">Home</string>
+    <string name="home_tab_console">Console</string>
+    <string name="home_tab_settings">Settings</string>
+    <string name="home_setup_needed">Setup needs finishing</string>
+    <string name="home_finish_setup">Finish setup</string>
 </resources>
