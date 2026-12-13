@@ -1,0 +1,110 @@
+# RMX3562: build the APK on a GitHub-hosted Ubuntu runner.
+# The iOS-side guest pieces (camera/audio/daemons/Metal bundle/GPU host/Vulkan driver)
+# come from the official v0.7 APK; ikernel, fwprep and the Android app are built from
+# this tree. Signed with our own keystore (secret ANDROID_KEYSTORE) so every build
+# installs over the last one and the prepared iOS root stays.
+name: APK (Ubuntu)
+
+on:
+  push:
+    branches: [rmx3562]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ANDROID_HOME: ${{ github.workspace }}/android-sdk
+      ANDROID_NDK: ${{ github.workspace }}/android-sdk/ndk/29.0.14206865
+      OFFICIAL_APK_URL: https://github.com/tiann/iDroid/releases/download/v0.7/iDroid-v0.7.apk
+      OFFICIAL_APK_SHA256: 100c5b106f71d7c639e3990936486906027d3692b9f35cfd40ad8769b68520b8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tools/fwprep/go.mod
+          cache-dependency-path: tools/fwprep/go.sum
+
+      - name: Android SDK + NDK 29
+        run: |
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          curl -fsSL -o cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip
+          unzip -q cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"
+          mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
+            "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865"
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+          test -d "$ANDROID_NDK"
+
+      - name: Prebuilt parts from the official v0.7 APK
+        run: |
+          curl -fsSL -o official.apk "$OFFICIAL_APK_URL"
+          echo "$OFFICIAL_APK_SHA256  official.apk" | sha256sum -c -
+          rm -rf /tmp/official && mkdir -p /tmp/official
+          unzip -q official.apk -d /tmp/official
+
+          mkdir -p build/camera build/guest-audio build/guest-installer build/guest-dns
+          cp /tmp/official/assets/camera/ISP.mediacapture build/camera/
+          cp -R /tmp/official/assets/audio/iDroidAudio.driver build/guest-audio/
+          cp /tmp/official/assets/daemons/idroid-installd build/guest-installer/
+          cp /tmp/official/assets/daemons/idroid-dns build/guest-dns/
+
+          mkdir -p build/gpu/host/bin build/gpu/host/lib build/gpu/bundle build/gpu/driver
+          cp /tmp/official/lib/arm64-v8a/libgpuhost.so build/gpu/host/bin/gpu-host
+          cp /tmp/official/lib/arm64-v8a/libreims_vgpu.so build/gpu/host/lib/
+          cp /tmp/official/lib/arm64-v8a/libreims_vgpu_compile.so build/gpu/host/bin/reims-vgpu-compile
+          cp -R /tmp/official/assets/gpu/reims-graphics.bundle build/gpu/bundle/
+
+          cp /tmp/official/lib/arm64-v8a/libidroid_vulkan.so build/gpu/driver/
+          cp /tmp/official/lib/arm64-v8a/libmain_hook.so /tmp/official/lib/arm64-v8a/libhook_impl.so \
+             /tmp/official/lib/arm64-v8a/libfile_redirect_hook.so /tmp/official/lib/arm64-v8a/libgsl_alloc_hook.so \
+             build/gpu/driver/
+          cp /tmp/official/lib/arm64-v8a/libvulkan_freedreno.so build/gpu/driver/
+          cp /tmp/official/assets/NOTICES.txt build/gpu/driver/LICENSES.txt
+
+          ls -l build/camera build/guest-audio build/guest-installer build/guest-dns \
+                build/gpu/host/bin build/gpu/host/lib build/gpu/bundle build/gpu/driver
+
+      - name: ikernel
+        run: scripts/build.sh
+
+      - name: fwprep (Go, cgo)
+        run: scripts/build-fwprep.sh android
+
+      - name: Signing key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          mkdir -p build
+          if [ -n "$KEYSTORE" ]; then
+            echo "$KEYSTORE" | base64 -d > build/debug.keystore
+          else
+            echo "::error::ANDROID_KEYSTORE secret is missing"; exit 1
+          fi
+
+      - name: APK
+        run: |
+          scripts/build-apk.sh | tee build/apk.log
+          if grep '^build-apk.sh: no' build/apk.log; then exit 1; fi
+          mkdir -p out
+          cp build/apk/idroid.apk out/iDroid-rmx3562.apk
+          (cd out && sha256sum iDroid-rmx3562.apk > iDroid-rmx3562.apk.sha256)
+          ls -l out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iDroid-rmx3562
+          path: out/
