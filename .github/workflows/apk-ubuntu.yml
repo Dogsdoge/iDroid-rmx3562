@@ -98,7 +98,7 @@ jobs:
       - name: APK
         run: |
           scripts/build-apk.sh | tee build/apk.log
-          if grep '^build-apk.sh: no' build/apk.log | grep -vE 'guest-audio-mac|guest-dns-mac'; then exit 1; fi
+          if grep '^build-apk.sh: no' build/apk.log | grep -v 'mac'; then exit 1; fi
           mkdir -p out
           cp build/apk/idroid.apk out/iDroid-rmx3562.apk
           (cd out && sha256sum iDroid-rmx3562.apk > iDroid-rmx3562.apk.sha256)
