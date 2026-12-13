@@ -1,0 +1,8 @@
+name: timeprobe
+on: workflow_dispatch
+jobs:
+  hi:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - run: echo ok
