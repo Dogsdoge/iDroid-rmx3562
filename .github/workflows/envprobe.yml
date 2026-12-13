@@ -1,0 +1,9 @@
+name: envprobe
+on: workflow_dispatch
+jobs:
+  hi:
+    runs-on: ubuntu-latest
+    env:
+      FOO: ${{ github.workspace }}/x
+    steps:
+      - run: echo "$FOO"
