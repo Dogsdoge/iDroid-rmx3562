@@ -9,6 +9,11 @@ on:
   push:
     branches: [rmx3562]
   workflow_dispatch:
+    inputs:
+      panvk:
+        description: 'Replace the official Turnip with PanVK (Mali-G610, faux123 v1.1.9)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -22,6 +27,8 @@ jobs:
       ANDROID_NDK: ${{ github.workspace }}/android-sdk/ndk/29.0.14206865
       OFFICIAL_APK_URL: https://github.com/tiann/iDroid/releases/download/v0.7.1/iDroid-v0.7.1.apk
       OFFICIAL_APK_SHA256: 3efc60c073416c7b2c94468dd976b61822ce7494e96ad98542eaa8526798588c
+      PANVK_URL: https://github.com/faux123/panvk-faux123-driver-ace/releases/download/v1.1.9/panvk_faux123_v1.1.9.adpkg.zip
+      PANVK_SHA256: b611ea3217b28b8e965cd6ecfc622f0fef59f00c19ea1b417092e13c23038630
     steps:
       - uses: actions/checkout@v4
         with:
@@ -78,6 +85,27 @@ jobs:
           ls -l build/camera build/guest-audio build/guest-installer build/guest-dns \
                 build/gpu/host/bin build/gpu/host/lib build/gpu/bundle build/gpu/driver
 
+      # Opt-in: Mali-G610 has no Vulkan 1.3 in the vendor driver, so the GPU host
+      # otherwise stays on the CPU path (30 fps, CPU-bound). PanVK on mali_kbase
+      # reported 55.7 fps on 2026-12-11 but hung after ~2 min; the probe decides
+      # whether this host accepts it at all.
+      - name: PanVK driver (Mali-G610, Vulkan on mali_kbase)
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.panvk == 'true' }}
+        run: |
+          curl -fsSL -o panvk.zip "$PANVK_URL"
+          echo "$PANVK_SHA256  panvk.zip" | sha256sum -c -
+          rm -rf /tmp/panvk && mkdir -p /tmp/panvk
+          unzip -q panvk.zip -d /tmp/panvk
+          cp /tmp/panvk/libvulkan_panfrost.so build/gpu/driver/libvulkan_freedreno.so
+          {
+            echo "== PanVK (libvulkan_freedreno.so), Mesa 26.3.0-devel"
+            echo "Built from Mesa and the zenithblue-oss/panvk-kbase-android series;"
+            echo "packaged by faux123 (panvk-faux123-driver-ace v1.1.9)."
+            echo
+            cat /tmp/official/assets/NOTICES.txt
+          } > build/gpu/driver/LICENSES.txt
+          ls -l build/gpu/driver
+
       - name: ikernel
         run: scripts/build.sh
 
@@ -101,10 +129,13 @@ jobs:
           if grep '^build-apk.sh: no' build/apk.log | grep -v 'mac'; then exit 1; fi
           mkdir -p out
           cp build/apk/cocoon.apk out/cocoon-rmx3562.apk
+          if [ "${{ github.event.inputs.panvk }}" = "true" ]; then
+            echo "panvk=ours (faux123 v1.1.9)" > out/panvk.txt
+          fi
           (cd out && sha256sum cocoon-rmx3562.apk > cocoon-rmx3562.apk.sha256)
           ls -l out
 
       - uses: actions/upload-artifact@v4
         with:
-          name: cocoon-rmx3562
+          name: cocoon-rmx3562${{ github.event.inputs.panvk == 'true' && '-panvk' || '' }}
           path: out/
