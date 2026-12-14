@@ -18,6 +18,10 @@ on:
         description: 'Add upstream-tested PanVK r10 (Mesa 27) as libvulkan_panfrost.so'
         type: boolean
         default: false
+      panvk_r10_src:
+        description: 'Build PanVK r10 from source with the kbase UAPI 1.6/1.13 layout fallback'
+        type: boolean
+        default: false
       panvk_faux123_panfrost:
         description: 'Put faux123 PanVK (Mesa 26.3, works on our kbase) in the PanVK slot'
         type: boolean
@@ -34,9 +38,14 @@ on:
         description: 'SHA256 of the APK inside base_apk_url (required with it)'
         type: string
         required: false
+      base_artifact_id:
+        description: 'Optional artifact id in this repository to take the base APK from'
+        type: string
+        required: false
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   build:
@@ -51,6 +60,8 @@ jobs:
       PANVK_SHA256: b611ea3217b28b8e965cd6ecfc622f0fef59f00c19ea1b417092e13c23038630
       PANVK_R10_URL: https://github.com/JimVulkan/mali-panvk/releases/download/v1.6.0/mali-panvk-27.0.0-devel-r10.zip
       PANVK_R10_SHA256: 7e97db4d79d81ec9461d1e0676b62a865561cb56e21c151693aa25ffbe749f1c
+      PANVK_SRC_URL: https://codeload.github.com/JimVulkan/mali-panvk/tar.gz/58f2c55854bd48b18df756edb11f187af9cd2fde
+      PANVK_SRC_SHA256: 8077e76fc96a71f855e32e2d386a02f4e21a04e902e22b42e13d92a35a0df7bb
     steps:
       - uses: actions/checkout@v4
         with:
@@ -82,9 +93,23 @@ jobs:
         env:
           BASE_INPUT: ${{ github.event.inputs.base_apk_url }}
           BASE_SHA_INPUT: ${{ github.event.inputs.base_apk_sha256 }}
+          BASE_ARTIFACT: ${{ github.event.inputs.base_artifact_id }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           rm -rf /tmp/official && mkdir -p /tmp/official
-          if [ -n "${BASE_INPUT:-}" ]; then
+          if [ -n "${BASE_ARTIFACT:-}" ]; then
+            # The signed blob URL the API redirects to refuses the Authorization header;
+            # take the redirect first, then fetch it without one (TOOLING-20261213).
+            URL=$(curl -fsS -o /dev/null -w '%{redirect_url}' -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts/${BASE_ARTIFACT}/zip")
+            test -n "$URL"
+            curl -fsSL -o base.zip "$URL"
+            rm -rf /tmp/base && mkdir -p /tmp/base
+            unzip -q base.zip -d /tmp/base
+            APK=$(find /tmp/base -maxdepth 2 -name '*.apk' | head -1)
+            test -n "$APK"
+            unzip -q "$APK" -d /tmp/official
+          elif [ -n "${BASE_INPUT:-}" ]; then
             curl -fsSL -o base.zip "$BASE_INPUT"
             rm -rf /tmp/base && mkdir -p /tmp/base
             unzip -q base.zip -d /tmp/base
@@ -153,6 +178,43 @@ jobs:
           cat /tmp/panvk-r10/NOTICE.txt >> build/gpu/driver/LICENSES.txt
           ls -l build/gpu/driver
 
+      # The kbase below UAPI 1.7 has only the 1.6 queue-group request and below 1.14 only the
+      # 1.13 tiler-heap request; the release r10 sends the newer requests and gets ENOTTY on
+      # MT6895's r32p1 (UAPI 1.5). Build it from the pinned source with the layout fallback.
+      - name: PanVK r10 source cache
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.panvk_r10_src == 'true' }}
+        id: panvk-src-cache
+        uses: actions/cache@v4
+        with:
+          path: panvk-src
+          key: panvk-r10-src-58f2c55-${{ hashFiles('gpu/driver-patches/*.patch') }}-ndk-29
+
+      - name: PanVK r10 source tree
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.panvk_r10_src == 'true' && steps.panvk-src-cache.outputs.cache-hit != 'true' }}
+        run: |
+          set -e
+          rm -rf panvk-src && mkdir panvk-src
+          curl -fsSL -o panvk-src.tar.gz "$PANVK_SRC_URL"
+          echo "$PANVK_SRC_SHA256  panvk-src.tar.gz" | sha256sum -c -
+          tar xzf panvk-src.tar.gz -C panvk-src --strip-components=1
+          patch -d panvk-src -p1 --batch < gpu/driver-patches/0001-kbase-fall-back-to-the-old-CSF-UAPI-layouts.patch
+          grep -q KBASE_IOCTL_CS_TILER_HEAP_INIT_1_13 panvk-src/src/panfrost/lib/kmod/kbase_kmod.c
+
+      - name: PanVK r10 driver build
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.panvk_r10_src == 'true' }}
+        run: |
+          set -e
+          sudo apt-get update -q
+          sudo apt-get install -y -q meson ninja-build glslang-tools pkg-config \
+            python3-mako python3-packaging python3-yaml \
+            llvm-21-dev libclang-21-dev clang-21 libclc-21-dev libllvmspirvlib-21-dev
+          grep -q KBASE_IOCTL_CS_TILER_HEAP_INIT_1_13 panvk-src/src/panfrost/lib/kmod/kbase_kmod.c
+          (cd panvk-src && ./build.sh "$ANDROID_NDK")
+          test -s panvk-src/dist/libvulkan_panfrost.so
+          cp panvk-src/dist/libvulkan_panfrost.so build/gpu/driver/
+          cat panvk-src/dist/NOTICE.txt >> build/gpu/driver/LICENSES.txt
+          ls -l build/gpu/driver/libvulkan_panfrost.so
+
       - name: PanVK faux123 in the PanVK slot (Mali-G610, Mesa 26.3)
         if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.panvk_faux123_panfrost == 'true' }}
         run: |
@@ -170,6 +232,14 @@ jobs:
           } >> build/gpu/driver/LICENSES.txt
           ls -l build/gpu/driver
 
+      - name: GPU host sources cache
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.gpu_host == 'true' }}
+        id: gpu-src-cache
+        uses: actions/cache@v4
+        with:
+          path: work/src
+          key: gpu-host-src-${{ hashFiles('gpu/sources.lock', 'gpu/patches/**') }}-nightly-2026-11-03
+
       - name: GPU host and library from source
         if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.gpu_host == 'true' }}
         run: |
@@ -183,7 +253,9 @@ jobs:
           export PATH="$HOME/.cargo/bin:$PATH"
           rustup toolchain install nightly-2026-11-03 --profile minimal
           rustup target add aarch64-linux-android --toolchain nightly-2026-11-03
-          scripts/gpu-sources.sh reims-vgpu metal2vulkan libadrenotools
+          if [ "${{ steps.gpu-src-cache.outputs.cache-hit }}" != "true" ]; then
+            scripts/gpu-sources.sh reims-vgpu metal2vulkan libadrenotools
+          fi
           scripts/build-gpu.sh lib host
           ls -l build/gpu/dist/lib build/gpu/dist/bin build/gpu/host/bin build/gpu/host/lib
 
@@ -212,6 +284,8 @@ jobs:
           cp build/apk/cocoon.apk out/cocoon-rmx3562.apk
           if [ "${{ github.event.inputs.panvk_faux123_panfrost }}" = "true" ]; then
             echo "panvk=faux123-panfrost (Mesa 26.3)" > out/panvk.txt
+          elif [ "${{ github.event.inputs.panvk_r10_src }}" = "true" ]; then
+            echo "panvk=r10-src (Mesa 27, kbase UAPI 1.6/1.13 layouts)" > out/panvk.txt
           elif [ "${{ github.event.inputs.panvk_r10 }}" = "true" ]; then
             echo "panvk=r10 (Mesa 27)" > out/panvk.txt
           elif [ "${{ github.event.inputs.panvk }}" = "true" ]; then
@@ -222,5 +296,5 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: cocoon-rmx3562${{ github.event.inputs.panvk_faux123_panfrost == 'true' && '-panvk-faux123' || github.event.inputs.panvk_r10 == 'true' && '-panvk-r10' || github.event.inputs.panvk == 'true' && '-panvk' || '' }}
+          name: cocoon-rmx3562${{ github.event.inputs.panvk_faux123_panfrost == 'true' && '-panvk-faux123' || github.event.inputs.panvk_r10_src == 'true' && '-panvk-r10-src' || github.event.inputs.panvk_r10 == 'true' && '-panvk-r10' || github.event.inputs.panvk == 'true' && '-panvk' || '' }}
           path: out/

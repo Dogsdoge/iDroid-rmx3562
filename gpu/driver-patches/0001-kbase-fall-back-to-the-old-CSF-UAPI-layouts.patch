@@ -1,0 +1,149 @@
+From 62c27005749f440b9f7e0e3739f2a6765f41b4c7 Mon Sep 17 00:00:00 2001
+From: iDroid <idroid@localhost>
+Date: Mon, 14 Dec 2026 17:42:16 +0800
+Subject: [PATCH] kbase: fall back to the old CSF UAPI layouts
+
+Mali kbase below UAPI 1.7 has only the 1.6 queue-group request (32 bytes at
+number 42), and below UAPI 1.14 only the 1.13 tiler-heap request (16 bytes at
+number 48); the driver's newer requests are refused with ENOTTY there. Measured
+on MT6895's r32p1 kbase, which reports UAPI 1.5: the 16-byte tiler heap request
+succeeds where the 24-byte one fails. Try the old layout when the new one is
+refused, as every CSF kbase keeps the compatibility case.
+---
+ src/panfrost/lib/kmod/kbase_kmod.c | 88 ++++++++++++++++++++++++++++--
+ 1 file changed, 83 insertions(+), 5 deletions(-)
+
+diff --git a/src/panfrost/lib/kmod/kbase_kmod.c b/src/panfrost/lib/kmod/kbase_kmod.c
+index 35e3a7c..fd8421c 100644
+--- a/src/panfrost/lib/kmod/kbase_kmod.c
++++ b/src/panfrost/lib/kmod/kbase_kmod.c
+@@ -2093,6 +2093,28 @@ union kbase_ioctl_cs_queue_group_create {
+    } out;
+ };
+ 
++/* The UAPI 1.6 request: 32 bytes at number 42, which every CSF kbase keeps as the compatibility
++ * case (mali_kbase_core_linux.c, kbasep_cs_queue_group_create_1_6). A kernel below UAPI 1.7 has
++ * only this one, and refuses the 112-byte request above with ENOTTY. */
++union kbase_ioctl_cs_queue_group_create_1_6 {
++   struct {
++      uint64_t tiler_mask;
++      uint64_t fragment_mask;
++      uint64_t compute_mask;
++      uint8_t cs_min;
++      uint8_t priority;
++      uint8_t tiler_max;
++      uint8_t fragment_max;
++      uint8_t compute_max;
++      uint8_t padding[3];
++   } in;
++   struct {
++      uint8_t group_handle;
++      uint8_t padding[3];
++      uint32_t group_uid;
++   } out;
++};
++
+ struct kbase_ioctl_cs_queue_group_term {
+    uint8_t group_handle;
+    uint8_t padding[7];
+@@ -2137,6 +2159,25 @@ union kbase_ioctl_cs_tiler_heap_init {
+    } out;
+ };
+ 
++/* The UAPI 1.13 request: 16 bytes at number 48, without buf_desc_va (added in 1.14 for the
++ * kernel's hardware chunk reclamation). Every CSF kbase keeps this as the compatibility case
++ * (mali_kbase_core_linux.c, kbasep_cs_tiler_heap_init_1_13); a kernel below UAPI 1.14 has only
++ * this one and refuses the 24-byte request above with ENOTTY. */
++union kbase_ioctl_cs_tiler_heap_init_1_13 {
++   struct {
++      uint32_t chunk_size;
++      uint32_t initial_chunks;
++      uint32_t max_chunks;
++      uint16_t target_in_flight;
++      uint8_t group_id;
++      uint8_t padding;
++   } in;
++   struct {
++      uint64_t gpu_heap_va;
++      uint64_t first_chunk_va;
++   } out;
++};
++
+ struct kbase_ioctl_cs_tiler_heap_term {
+    uint64_t gpu_heap_va;
+ };
+@@ -2151,12 +2192,16 @@ struct kbase_ioctl_cs_tiler_heap_term {
+    _IOW(KBASE_IOCTL_TYPE, 43, struct kbase_ioctl_cs_queue_group_term)
+ #define KBASE_IOCTL_CS_TILER_HEAP_INIT                                                            \
+    _IOWR(KBASE_IOCTL_TYPE, 48, union kbase_ioctl_cs_tiler_heap_init)
++#define KBASE_IOCTL_CS_TILER_HEAP_INIT_1_13                                                       \
++   _IOWR(KBASE_IOCTL_TYPE, 48, union kbase_ioctl_cs_tiler_heap_init_1_13)
+ #define KBASE_IOCTL_CS_TILER_HEAP_TERM                                                            \
+    _IOW(KBASE_IOCTL_TYPE, 49, struct kbase_ioctl_cs_tiler_heap_term)
+ #define KBASE_IOCTL_CS_GET_GLB_IFACE                                                              \
+    _IOWR(KBASE_IOCTL_TYPE, 51, struct kbase_ioctl_cs_get_glb_iface)
+ #define KBASE_IOCTL_CS_QUEUE_GROUP_CREATE                                                         \
+    _IOWR(KBASE_IOCTL_TYPE, 58, union kbase_ioctl_cs_queue_group_create)
++#define KBASE_IOCTL_CS_QUEUE_GROUP_CREATE_1_6                                                     \
++   _IOWR(KBASE_IOCTL_TYPE, 42, union kbase_ioctl_cs_queue_group_create_1_6)
+ 
+ /* BASE_CSF_NOTIFICATION_*: what a read() of the context's fd returns, 64 bytes each. */
+ #define KBASE_CSF_NOTIFICATION_SIZE              64
+@@ -2558,10 +2603,28 @@ pan_kmod_kbase_csf_group_create(struct pan_kmod_dev *dev, unsigned nr_queues,
+       },
+    };
+    if (pan_kmod_ioctl(dev->fd, KBASE_IOCTL_CS_QUEUE_GROUP_CREATE, &gc)) {
+-      mesa_loge("kbase: CS_QUEUE_GROUP_CREATE failed (err=%d)", errno);
+-      goto err_free_seq;
++      const int err = errno;
++      union kbase_ioctl_cs_queue_group_create_1_6 gc_1_6 = {
++         .in = {
++            .tiler_mask = 1,
++            .fragment_mask = fragment_mask,
++            .compute_mask = compute_mask,
++            .cs_min = nr_queues,
++            .priority = priority,
++            .tiler_max = 1,
++            .fragment_max = max_fragment,
++            .compute_max = max_compute,
++         },
++      };
++      if ((err != ENOTTY && err != EINVAL) ||
++          pan_kmod_ioctl(dev->fd, KBASE_IOCTL_CS_QUEUE_GROUP_CREATE_1_6, &gc_1_6)) {
++         mesa_loge("kbase: CS_QUEUE_GROUP_CREATE failed (err=%d)", errno);
++         goto err_free_seq;
++      }
++      g->handle = gc_1_6.out.group_handle;
++   } else {
++      g->handle = gc.out.group_handle;
+    }
+-   g->handle = gc.out.group_handle;
+ 
+    for (unsigned q = 0; q < nr_queues; q++) {
+       struct kbase_csf_ring *r = &g->ring[q];
+@@ -2697,8 +2760,23 @@ pan_kmod_kbase_csf_tiler_heap_create(struct pan_kmod_dev *dev, uint32_t chunk_si
+       },
+    };
+    if (pan_kmod_ioctl(dev->fd, KBASE_IOCTL_CS_TILER_HEAP_INIT, &req)) {
+-      mesa_loge("kbase: CS_TILER_HEAP_INIT failed (err=%d)", errno);
+-      return false;
++      const int err = errno;
++      union kbase_ioctl_cs_tiler_heap_init_1_13 req_1_13 = {
++         .in = {
++            .chunk_size = chunk_size,
++            .initial_chunks = initial_chunks,
++            .max_chunks = max_chunks,
++            .target_in_flight = target_in_flight,
++         },
++      };
++      if ((err != ENOTTY && err != EINVAL) ||
++          pan_kmod_ioctl(dev->fd, KBASE_IOCTL_CS_TILER_HEAP_INIT_1_13, &req_1_13)) {
++         mesa_loge("kbase: CS_TILER_HEAP_INIT failed (err=%d)", errno);
++         return false;
++      }
++      *heap_ctx_va = req_1_13.out.gpu_heap_va;
++      *first_chunk_va = req_1_13.out.first_chunk_va;
++      return true;
+    }
+    *heap_ctx_va = req.out.gpu_heap_va;
+    *first_chunk_va = req.out.first_chunk_va;
