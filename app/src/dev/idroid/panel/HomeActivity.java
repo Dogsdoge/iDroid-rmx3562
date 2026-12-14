@@ -5,7 +5,6 @@ package dev.idroid.panel;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Typeface;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
@@ -17,7 +16,8 @@ import android.widget.TextView;
 /**
  * The launcher: a home screen that never boots iOS and never forces the firmware download.
  * Installing the firmware, starting the system, the console and the settings are separate
- * choices. The first run is a status line, not a wall.
+ * choices. The first run is a status line, not a wall. Google-native: a large title, one
+ * filled action, a section of icon rows and the Material navigation bar.
  */
 public final class HomeActivity extends Activity {
     private Ui ui;
@@ -42,19 +42,22 @@ public final class HomeActivity extends Activity {
         root.setPadding(pad, ui.dp(24), pad, 0);
 
         TextView title = ui.label(root, "iDroid", 30, ui.textPrimary);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTypeface(Ui.medium());
         status = ui.label(root, "", 14, ui.textSecondary);
         status.setPadding(0, ui.dp(4), 0, ui.dp(18));
 
-        start = ui.button(root, getString(R.string.home_start), v -> primary());
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        start = ui.button(actions, getString(R.string.home_start), v -> primary());
         ui.primary(start);
-        stop = ui.button(root, getString(R.string.home_stop), v -> stop());
+        stop = ui.button(actions, getString(R.string.home_stop), v -> stop());
         ui.flat(stop);
         stop.setVisibility(View.GONE);
+        root.addView(actions);
 
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(0, 0, 0, pad);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(body);
         root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
@@ -62,36 +65,14 @@ public final class HomeActivity extends Activity {
 
         LinearLayout menu = ui.card(body, getString(R.string.home_menu));
         ui.row(menu, getString(R.string.home_firmware), getString(R.string.home_firmware_detail),
-                v -> startActivity(new Intent(this, SetupActivity.class)));
+                R.drawable.ic_download, v -> startActivity(new Intent(this, SetupActivity.class)));
         ui.row(menu, getString(R.string.home_install), getString(R.string.home_install_detail),
-                v -> InstallActivity.pick(this));
+                R.drawable.ic_apk, v -> InstallActivity.pick(this));
         TextView version = ui.label(body, getString(R.string.home_version, version()), 12, ui.textSecondary);
-        version.setPadding(ui.dp(4), ui.dp(20), 0, 0);
+        version.setPadding(ui.dp(16), ui.dp(20), 0, ui.dp(24));
 
-        root.addView(tabBar());
+        root.addView(ui.navBar(this, Ui.NAV_HOME));
         refresh();
-    }
-
-    private LinearLayout tabBar() {
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setBackgroundColor(ui.card);
-        bar.addView(tab(R.string.home_tab_home, true, null));
-        bar.addView(tab(R.string.home_tab_console, false, v -> startActivity(new Intent(this, ConsoleActivity.class))));
-        bar.addView(tab(R.string.home_tab_settings, false, v -> startActivity(new Intent(this, SettingsActivity.class))));
-        return bar;
-    }
-
-    private TextView tab(int label, boolean selected, View.OnClickListener click) {
-        TextView t = new TextView(this);
-        t.setText(label);
-        t.setTextSize(14);
-        t.setGravity(Gravity.CENTER);
-        t.setTextColor(selected ? ui.ok : ui.textSecondary);
-        t.setPadding(0, ui.dp(14), 0, ui.dp(14));
-        if (click != null) t.setOnClickListener(click);
-        t.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        return t;
     }
 
     private void primary() {

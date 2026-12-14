@@ -4,7 +4,7 @@ package dev.idroid.panel;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.graphics.Typeface;
+import android.graphics.PorterDuff;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.TextUtils;
@@ -37,9 +37,11 @@ public final class SettingsActivity extends Activity {
     private Page page = Page.MAIN;
     private String textAsset;  // the TEXT page's: an asset of the APK (the licenses)
     private String hint;       // a choice just made, said under the card it belongs to
-    private TextView back, title;
+    private ImageView back;
+    private TextView title;
     private LinearLayout body;
     private ScrollView scroll;
+    private View nav;
     private TextView updateDetail, logsDetail;
     private final BootDiagnostics diagnostics = new BootDiagnostics();
     private AlertDialog crashes;
@@ -78,31 +80,35 @@ public final class SettingsActivity extends Activity {
 
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(8), dp(12), dp(16), dp(4));
-        back = new TextView(this);
-        back.setText("‹");
-        back.setTextSize(34);
-        back.setTextColor(GREEN);
-        back.setPadding(dp(8), 0, dp(12), dp(4));
+        bar.setPadding(dp(4), dp(20), dp(16), dp(4));
+        back = new ImageView(this);
+        back.setImageResource(R.drawable.ic_back);
+        back.setColorFilter(GREY, PorterDuff.Mode.SRC_IN);
+        back.setPadding(dp(12), dp(12), dp(12), dp(12));
         back.setContentDescription(getString(R.string.back));
         back.setOnClickListener(v -> goBack());
-        bar.addView(back);
+        bar.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
         title = new TextView(this);
         title.setTextSize(28);
         title.setTextColor(WHITE);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTypeface(Ui.medium());
         title.setSingleLine();
         title.setEllipsize(TextUtils.TruncateAt.END);
-        bar.addView(title);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1);
+        titleLp.leftMargin = dp(16);
+        bar.addView(title, titleLp);
         root.addView(bar);
 
         scroll = new ScrollView(this);
         body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(16), dp(8), dp(16), dp(24));
+        body.setPadding(0, dp(8), 0, dp(24));
         scroll.addView(body);
         ui.column(body);
         root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+        nav = ui.navBar(this, Ui.NAV_SETTINGS);
+        root.addView(nav);
         setContentView(root);
 
         if (saved != null) {
@@ -148,6 +154,12 @@ public final class SettingsActivity extends Activity {
 
     private void render() {
         body.removeAllViews();
+        boolean main = page == Page.MAIN;
+        back.setVisibility(main ? View.GONE : View.VISIBLE);
+        nav.setVisibility(main ? View.VISIBLE : View.GONE);
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) title.getLayoutParams();
+        lp.leftMargin = dp(main ? 16 : 4);
+        title.setLayoutParams(lp);
         updateDetail = logsDetail = null;
         switch (page) {
             case MAIN: main(); break;
@@ -364,7 +376,7 @@ public final class SettingsActivity extends Activity {
         head.setGravity(Gravity.CENTER_HORIZONTAL);
         head.setPadding(0, dp(16), 0, dp(8));
         TextView name = label(head, "iDroid", 24, WHITE);
-        name.setTypeface(Typeface.DEFAULT_BOLD);
+        name.setTypeface(Ui.medium());
         name.setPadding(0, dp(10), 0, 0);
         name.setGravity(Gravity.CENTER_HORIZONTAL);
         label(head, getString(R.string.settings_version, version()), 14, GREY).setGravity(Gravity.CENTER_HORIZONTAL);
@@ -409,6 +421,7 @@ public final class SettingsActivity extends Activity {
     private void text() {
         title.setText("LICENSE".equals(textAsset) ? R.string.licenses_gpl : R.string.licenses_notices);
         TextView t = label(body, reflow(readAsset(textAsset)), 13, WHITE);
+        t.setPadding(dp(16), 0, dp(16), 0);
         t.setTextIsSelectable(true);
     }
 

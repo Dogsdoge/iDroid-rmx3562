@@ -2,19 +2,25 @@
 <resources>
     <color name="ic_launcher_background">#000000</color>
 
-    <!-- Flat, low-chroma: black, graphite and one amber accent. -->
-    <color name="bg">#FF0B0B0C</color>
-    <color name="card">#FF141416</color>
-    <color name="line">#FF2A2A2E</color>
-    <color name="text_primary">#FFE9E9EC</color>
-    <color name="text_secondary">#FF8C8C92</color>
-    <color name="accent">#FFE3B341</color>
-    <color name="ok">#FF8FBF7F</color>
-    <color name="warn">#FFE3B341</color>
-    <color name="error">#FFE06C75</color>
+    <!-- Google-native Material 3 dark: black surfaces, one Google blue accent. -->
+    <color name="bg">#FF000000</color>
+    <color name="card">#FF1A1A1A</color>
+    <color name="line">#FF2A2A2A</color>
+    <color name="text_primary">#FFE8EAED</color>
+    <color name="text_secondary">#FF9AA0A6</color>
+    <color name="accent">#FF8AB4F8</color>
+    <color name="on_accent">#FF062E6F</color>
+    <color name="ok">#FF81C995</color>
+    <color name="warn">#FFFDD663</color>
+    <color name="error">#FFF28B82</color>
 
-    <!-- The sheets now use the flat card colour; kept so old references still resolve. -->
-    <color name="glass_top">#FF141416</color>
-    <color name="glass_bottom">#FF141416</color>
-    <color name="glass_line">#FF2A2A2E</color>
+    <!-- Code and log blocks, the bottom navigation's active pill, and its active ink. -->
+    <color name="code_bg">#FF141414</color>
+    <color name="nav_active">#FF23395B</color>
+    <color name="nav_active_text">#FFD3E3FD</color>
+
+    <!-- The sheets use the card colour; kept so old references still resolve. -->
+    <color name="glass_top">#FF1A1A1A</color>
+    <color name="glass_bottom">#FF1A1A1A</color>
+    <color name="glass_line">#FF2A2A2A</color>
 </resources>

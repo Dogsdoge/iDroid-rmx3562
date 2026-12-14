@@ -4,9 +4,10 @@ package dev.idroid.panel;
 
 import android.app.Activity;
 import android.content.Context;
-import android.graphics.Typeface;
 import android.os.Bundle;
+import android.util.TypedValue;
 import android.view.Gravity;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -33,31 +34,34 @@ public final class ConsoleActivity extends Activity {
 
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(8));
-        TextView back = ui.label(bar, "‹", 34, ui.ok);
-        back.setPadding(ui.dp(4), 0, ui.dp(12), 0);
-        back.setOnClickListener(v -> finish());
-        TextView title = ui.label(bar, getString(R.string.console_title), 24, ui.textPrimary);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        bar.setPadding(ui.dp(20), ui.dp(20), ui.dp(8), ui.dp(4));
+        TextView title = ui.label(bar, getString(R.string.console_title), 30, ui.textPrimary);
+        title.setTypeface(Ui.medium());
         title.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        TextView refresh = ui.label(bar, getString(R.string.console_refresh), 15, ui.ok);
-        refresh.setPadding(ui.dp(8), ui.dp(8), 0, ui.dp(8));
+        ImageView refresh = ui.icon(R.drawable.ic_refresh, ui.accent);
+        refresh.setContentDescription(getString(R.string.console_refresh));
+        refresh.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12));
+        TypedValue ripple = new TypedValue();
+        getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true);
+        refresh.setBackgroundResource(ripple.resourceId);
         refresh.setOnClickListener(v -> refresh());
+        bar.addView(refresh, new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
         root.addView(bar);
 
         body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(24));
         ScrollView scroll = new ScrollView(this);
         scroll.addView(body);
         root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+        root.addView(ui.navBar(this, Ui.NAV_CONSOLE));
         setContentView(root);
         refresh();
     }
 
     private void refresh() {
         body.removeAllViews();
-        ui.label(body, getString(R.string.console_reading), 14, ui.textSecondary);
+        TextView reading = ui.label(body, getString(R.string.console_reading), 14, ui.textSecondary);
+        reading.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), 0);
         final Context app = getApplicationContext();
         new Thread(() -> {
             boolean firmware = Kernel.hasFirmware(app);

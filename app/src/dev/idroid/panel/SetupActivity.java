@@ -40,7 +40,7 @@ public final class SetupActivity extends Activity {
     private enum Step { WELCOME, DEVICE, GPU, BACKGROUND, FIRMWARE, NOTICE, FIRST_BOOT }
 
     private Ui ui;
-    private int WHITE, GREY, GREEN, AMBER, RED, CARD;  // the palette (Ui), under the names the code reads
+    private int WHITE, GREY, GREEN, AMBER, RED;  // the palette (Ui), under the names the code reads
 
     private Step step = Step.WELCOME;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -70,16 +70,15 @@ public final class SetupActivity extends Activity {
         GREEN = ui.ok;
         AMBER = ui.warn;
         RED = ui.error;
-        CARD = ui.card;
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(ui.bg);
         int pad = dp(24);
         root.setPadding(pad, dp(32), pad, dp(16));
 
-        stepLabel = text(root, "", 13, GREY);
+        stepLabel = text(root, "", 12, GREY);
         title = text(root, "", 28, WHITE);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTypeface(Ui.medium());
         title.setPadding(0, dp(4), 0, dp(16));
 
         scroll = new ScrollView(this);
@@ -213,19 +212,16 @@ public final class SetupActivity extends Activity {
     private void deviceRow(Device d, boolean chosen) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(16), dp(12), dp(16), dp(12));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(CARD);
-        bg.setCornerRadius(dp(12));
-        if (chosen) bg.setStroke(dp(2), GREEN);
-        row.setBackground(bg);
+        row.setPadding(dp(16), dp(8), dp(16), dp(8));
+        row.setMinimumHeight(dp(56));
+        row.setBackground(ui.pressed());
         LinearLayout words = new LinearLayout(this);
         words.setOrientation(LinearLayout.VERTICAL);
         TextView name = new TextView(this);
         name.setText(d.system + " " + d.version);
         name.setTextColor(WHITE);
         name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        name.setTypeface(Typeface.DEFAULT_BOLD);
+        name.setTypeface(Ui.medium());
         words.addView(name);
         TextView detail = new TextView(this);
         detail.setText(d.name + " · " + (d.installed(this) ? getString(R.string.welcome_installed)
@@ -238,13 +234,15 @@ public final class SetupActivity extends Activity {
         mark.setText(chosen ? "✓" : "");
         mark.setTextColor(GREEN);
         mark.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-        mark.setTypeface(Typeface.DEFAULT_BOLD);
+        mark.setTypeface(Ui.medium());
+        mark.setMinWidth(dp(28));
+        mark.setGravity(Gravity.CENTER);
         row.addView(mark);
         row.setContentDescription(name.getText() + ", " + detail.getText());
         row.setSelected(chosen);
         if (!chosen && !switching) row.setOnClickListener(v -> choose(d));
         if (switching) row.setAlpha(0.5f);
-        body.addView(row, wrap(dp(8)));
+        body.addView(row, wrap(0));
     }
 
     /**
@@ -734,8 +732,8 @@ public final class SetupActivity extends Activity {
         TextView t = new TextView(this);
         t.setText(words(getText(R.string.notice_banner_title)));
         t.setTextColor(WHITE);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        t.setTypeface(Ui.medium());
         t.setPadding(0, dp(10), 0, 0);
         head.addView(t);
         TextView b = new TextView(this);
