@@ -12,7 +12,10 @@ Changes in this fork, by Dogsdoge, 2026-12-11 through 2026-12-14:
   - renamed to Cocoon
 
 The application built from this repository is Cocoon (package dev.dogsdoge.cocoon).
-It carries its own icon (a white egg on blue) and does not use the iDroid name or
+It uses Android's default application icon (android.R.drawable.sym_def_app_icon); the
+Android robot is reproduced or modified from work created and shared by Google and used
+according to terms described in the Creative Commons 3.0 Attribution License
+(https://creativecommons.org/licenses/by/3.0/). It does not use the iDroid name or
 picture.
 
 Corresponding source for this build: this repository, branch rmx3562

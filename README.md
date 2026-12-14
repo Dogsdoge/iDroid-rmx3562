@@ -5,8 +5,9 @@
 > The changes here are by Dogsdoge, 2026-12-11 through 2026-12-14: the RMX3562 port,
 > iOS 16 / iOS 27 work, a Google-native UI, and the rename to **Cocoon**.
 >
-> The app built here is **Cocoon** (package `dev.dogsdoge.cocoon`) and carries its own
-> icon (a white egg on blue). It uses neither the iDroid name nor the iDroid picture.
+> The app built here is **Cocoon** (package `dev.dogsdoge.cocoon`) and uses Android's
+> default application icon (the Android robot, Google, CC BY 3.0). It uses neither the
+> iDroid name nor the iDroid picture.
 >
 > Corresponding source: [this repository, branch rmx3562](https://github.com/Dogsdoge/iDroid-rmx3562/tree/rmx3562).
 >
