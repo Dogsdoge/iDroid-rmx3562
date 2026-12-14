@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The launcher icon: the picture the boot animation ends on, on black. -->
+<!-- Modified for the Cocoon fork (RMX3562), 2026-12-14. -->
+<!-- The launcher icon: a white egg on Google blue (#FF0B57D0). -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@color/ic_launcher_background" />
     <foreground android:drawable="@drawable/ic_launcher_foreground" />

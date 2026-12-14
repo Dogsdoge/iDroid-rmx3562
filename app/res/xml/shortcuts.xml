@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Modified for the Cocoon fork (RMX3562), 2026-12-14. -->
 <!-- The launcher's menu on the app's icon (a long press): the settings (SettingsActivity). -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
@@ -9,7 +10,7 @@
         android:shortcutLongLabel="@string/settings_title">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="dev.idroid.panel"
-            android:targetClass="dev.idroid.panel.SettingsActivity" />
+            android:targetPackage="dev.dogsdoge.cocoon"
+            android:targetClass="dev.dogsdoge.cocoon.SettingsActivity" />
     </shortcut>
 </shortcuts>

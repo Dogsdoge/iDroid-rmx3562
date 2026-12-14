@@ -27,9 +27,9 @@
 - `echo -1000 > /proc/<pid>/oom_score_adj`（App 主进程 + 每个 guest 进程/线程）。
 - 放进 `top-app` cpuset：`/dev/cpuset/top-app/cgroup.procs`（或 `tasks`，按 cgroup v1/v2 实测）。
 - `renice -20 -p <pid>`（可选，谨慎）。
-- `dumpsys deviceidle whitelist +dev.idroid.panel`。
-- `cmd appops set dev.idroid.panel RUN_ANY_IN_BACKGROUND allow`。
-- `am set-standby-bucket dev.idroid.panel active`（命令按本机实测）。
+- `dumpsys deviceidle whitelist +dev.dogsdoge.cocoon`。
+- `cmd appops set dev.dogsdoge.cocoon RUN_ANY_IN_BACKGROUND allow`。
+- `am set-standby-bucket dev.dogsdoge.cocoon active`（命令按本机实测）。
 - `settings put global settings_enable_monitor_phantom_procs false`。
 - `device_config put activity_manager max_phantom_processes 2147483647`。
 - `settings put global cached_apps_freezer disabled`（本机已 disabled）。
@@ -95,7 +95,7 @@
 - 安装：Magisk/KernelSU 模块 `idroid-rmx3562`：
   - `module.prop`、`service.d/rootd.sh`（启动 helper、设 oom/whitelist）、`system/priv-app/iDroid/`（可选特权 App）。
 - 启动：开机由 Magisk `service.d` 启动；崩溃由 init/脚本拉起。
-- 通信：`/data/data/dev.idroid.panel/files/rootd.sock`（0600，owner=App UID）或抽象 socket；App 校验 helper 返回的 nonce。
+- 通信：`/data/data/dev.dogsdoge.cocoon/files/rootd.sock`（0600，owner=App UID）或抽象 socket；App 校验 helper 返回的 nonce。
 - 协议：JSON 行（`{"cmd":"protect"}`），固定命令表；参数只接受数字/枚举/白名单路径；拒绝任意 shell。
 - 权限：root（uid 0）；每次执行记录到 `files/rootd.log`。
 - 保活：helper 自己由 Magisk 守护（`service.d` 循环/`inotify`），App 被杀时按开关 `am start`。
@@ -103,7 +103,7 @@
 
 ## 5. 特权 App（可选但推荐）
 
-- 模块 `system/priv-app/iDroid/iDroid.apk` + `etc/permissions/privapp-permissions-dev.idroid.panel.xml`。
+- 模块 `system/priv-app/iDroid/iDroid.apk` + `etc/permissions/privapp-permissions-dev.dogsdoge.cocoon.xml`。
 - 白名单权限：`READ_LOGS`、`DUMP`、`PACKAGE_USAGE_STATS`、`WRITE_SECURE_SETTINGS`、
   `MANAGE_ACTIVITY_TASKS`（如可用）、`FOREGROUND_SERVICE` 等。
 - 效果：App 能直接读部分系统状态/隐藏 API；root helper 补足剩余。

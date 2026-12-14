@@ -1,3 +1,21 @@
+> ## This is a modified fork
+>
+> This repository is a modified fork of [iDroid](https://github.com/tiann/iDroid),
+> licensed under the GNU General Public License, version 3 or later (GPL-3.0-or-later).
+> The changes here are by Dogsdoge, 2026-12-11 through 2026-12-14: the RMX3562 port,
+> iOS 16 / iOS 27 work, a Google-native UI, and the rename to **Cocoon**.
+>
+> The app built here is **Cocoon** (package `dev.dogsdoge.cocoon`) and carries its own
+> icon (a white egg on blue). It uses neither the iDroid name nor the iDroid picture.
+>
+> Corresponding source: [this repository, branch rmx3562](https://github.com/Dogsdoge/iDroid-rmx3562/tree/rmx3562).
+>
+> Cocoon is not affiliated with or endorsed by the iDroid project, Apple Inc. or Google LLC.
+>
+> The upstream README follows below.
+
+---
+
 <p align="center">
   <img src="assets/idroid-logo.svg" alt="iDroid" width="96" height="96">
 </p>

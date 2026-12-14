@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Modified for the Cocoon fork (RMX3562), 2026-12-14. -->
 <resources>
-    <color name="ic_launcher_background">#000000</color>
+    <color name="ic_launcher_background">#FF0B57D0</color>
 
     <!-- Google-native Material 3 dark: black surfaces, one Google blue accent. -->
     <color name="bg">#FF000000</color>

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package dev.idroid.panel;
+package dev.dogsdoge.cocoon;
 
 import java.io.File;
 import java.io.IOException;

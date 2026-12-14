@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package dev.idroid.panel;
+package dev.dogsdoge.cocoon;
 
 public final class PhoneDisplayTest {
     public static void main(String[] args) {
