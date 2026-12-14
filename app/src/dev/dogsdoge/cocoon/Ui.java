@@ -41,7 +41,7 @@ final class Ui {
     static final int NAV_HOME = 0, NAV_CONSOLE = 1, NAV_SETTINGS = 2;
 
     final Activity a;
-    final int bg, card, line, textPrimary, textSecondary, accent, ok, warn, error, onAccent;
+    final int bg, card, line, textPrimary, textSecondary, accent, ok, info, warn, error, onAccent;
     private final int codeBg, navActive, navActiveText;
     /** How tall a row stands, and the pill's corner. */
     private final int rowHeight, pillRadius;
@@ -55,6 +55,7 @@ final class Ui {
         textSecondary = a.getColor(R.color.text_secondary);
         accent = a.getColor(R.color.accent);
         ok = a.getColor(R.color.ok);
+        info = a.getColor(R.color.info);
         warn = a.getColor(R.color.warn);
         error = a.getColor(R.color.error);
         onAccent = a.getColor(R.color.on_accent);
@@ -225,7 +226,7 @@ final class Ui {
     void check(LinearLayout body, CharSequence label, String finding, int color) {
         LinearLayout row = new LinearLayout(a);
         TextView mark = new TextView(a);
-        mark.setText(color == ok ? "✓" : color == error ? "✕" : "!");
+        mark.setText(color == ok ? "✓" : color == error ? "✕" : color == info ? "i" : "!");
         mark.setTextColor(color);
         mark.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         mark.setTypeface(medium());

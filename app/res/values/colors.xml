@@ -12,6 +12,7 @@
     <color name="accent">#FF8AB4F8</color>
     <color name="on_accent">#FF062E6F</color>
     <color name="ok">#FF81C995</color>
+    <color name="info">#FF8AB4F8</color>
     <color name="warn">#FFFDD663</color>
     <color name="error">#FFF28B82</color>
 
