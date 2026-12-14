@@ -187,7 +187,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: panvk-src
-          key: panvk-r10-src-58f2c55-${{ hashFiles('gpu/driver-patches/*.patch') }}-ndk-29
+          key: panvk-r10-src-58f2c55-${{ hashFiles('gpu/driver-patches/*.patch') }}-ndk-29-llvm21
 
       - name: PanVK r10 source tree
         if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.panvk_r10_src == 'true' && steps.panvk-src-cache.outputs.cache-hit != 'true' }}
@@ -208,6 +208,9 @@ jobs:
           sudo apt-get install -y -q meson ninja-build glslang-tools pkg-config \
             python3-mako python3-packaging python3-yaml \
             llvm-21-dev libclang-21-dev clang-21 libclc-21-dev libllvmspirvlib-21-dev
+          # The runner's default LLVM is 22 while its LLVMSPIRVLib is 21.1; Mesa requires
+          # the two to match, so name the LLVM 21 config the packages above installed.
+          export LLVM_CONFIG=/usr/lib/llvm-21/bin/llvm-config
           grep -q KBASE_IOCTL_CS_TILER_HEAP_INIT_1_13 panvk-src/src/panfrost/lib/kmod/kbase_kmod.c
           (cd panvk-src && ./build.sh "$ANDROID_NDK")
           test -s panvk-src/dist/libvulkan_panfrost.so
