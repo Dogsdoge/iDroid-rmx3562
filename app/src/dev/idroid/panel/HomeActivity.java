@@ -39,11 +39,13 @@ public final class HomeActivity extends Activity {
         root.setBackgroundColor(ui.bg);
         root.setFitsSystemWindows(true);
         int pad = ui.dp(20);
-        root.setPadding(pad, ui.dp(24), pad, 0);
 
-        TextView title = ui.label(root, "iDroid", 30, ui.textPrimary);
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.VERTICAL);
+        head.setPadding(pad, ui.dp(24), pad, 0);
+        TextView title = ui.label(head, "iDroid", 30, ui.textPrimary);
         title.setTypeface(Ui.medium());
-        status = ui.label(root, "", 14, ui.textSecondary);
+        status = ui.label(head, "", 14, ui.textSecondary);
         status.setPadding(0, ui.dp(4), 0, ui.dp(18));
 
         LinearLayout actions = new LinearLayout(this);
@@ -54,7 +56,8 @@ public final class HomeActivity extends Activity {
         stop = ui.button(actions, getString(R.string.home_stop), v -> stop());
         ui.flat(stop);
         stop.setVisibility(View.GONE);
-        root.addView(actions);
+        head.addView(actions);
+        root.addView(head);
 
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);

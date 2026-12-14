@@ -212,7 +212,7 @@ public final class SetupActivity extends Activity {
     private void deviceRow(Device d, boolean chosen) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(16), dp(8), dp(16), dp(8));
+        row.setPadding(0, dp(8), 0, dp(8));
         row.setMinimumHeight(dp(56));
         row.setBackground(ui.pressed());
         LinearLayout words = new LinearLayout(this);
