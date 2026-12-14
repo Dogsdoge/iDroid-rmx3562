@@ -542,6 +542,8 @@ public final class SettingsActivity extends Activity {
             ui.noteRow(g, getString(e.label), getString(status), color);
         }
         ui.footer(g, getString(R.string.interfaces_footer));
+    }
+
     // ---- Desktop on a computer ----
 
     private int[] currentTargetDisplayMetrics() {
