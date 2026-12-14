@@ -1,20 +1,24 @@
-From 62c27005749f440b9f7e0e3739f2a6765f41b4c7 Mon Sep 17 00:00:00 2001
+From 4b4b22f5db55a240434d34c29f355b2143c53a46 Mon Sep 17 00:00:00 2001
 From: iDroid <idroid@localhost>
-Date: Mon, 14 Dec 2026 17:42:16 +0800
-Subject: [PATCH] kbase: fall back to the old CSF UAPI layouts
+Date: Mon, 14 Dec 2026 18:46:23 +0800
+Subject: [PATCH] kbase: run on the old CSF UAPI and 8-scoreboard parts
 
 Mali kbase below UAPI 1.7 has only the 1.6 queue-group request (32 bytes at
 number 42), and below UAPI 1.14 only the 1.13 tiler-heap request (16 bytes at
 number 48); the driver's newer requests are refused with ENOTTY there. Measured
-on MT6895's r32p1 kbase, which reports UAPI 1.5: the 16-byte tiler heap request
-succeeds where the 24-byte one fails. Try the old layout when the new one is
-refused, as every CSF kbase keeps the compatibility case.
+on MT6895's r32p1 kbase (UAPI 1.5): the 16-byte tiler heap request succeeds
+where the 24-byte one fails, and the 112-byte group create is unknown.
+
+The G610 reports 96 CS registers and 8 scoreboards. The submission wrapper's
+completion flush and wait named all 16 scoreboards, which this firmware refuses
+as CS_FATAL.EXCEPTION_TYPE 0x49 (FATAL_CS_INVALID_INSTRUCTION); use the counts
+the CSIF reports, and keep implausible CSIF counts in the shipping ranges.
 ---
- src/panfrost/lib/kmod/kbase_kmod.c | 88 ++++++++++++++++++++++++++++--
- 1 file changed, 83 insertions(+), 5 deletions(-)
+ src/panfrost/lib/kmod/kbase_kmod.c | 108 ++++++++++++++++++++++++++---
+ 1 file changed, 98 insertions(+), 10 deletions(-)
 
 diff --git a/src/panfrost/lib/kmod/kbase_kmod.c b/src/panfrost/lib/kmod/kbase_kmod.c
-index 35e3a7c..fd8421c 100644
+index 35e3a7c..9e40f98 100644
 --- a/src/panfrost/lib/kmod/kbase_kmod.c
 +++ b/src/panfrost/lib/kmod/kbase_kmod.c
 @@ -2093,6 +2093,28 @@ union kbase_ioctl_cs_queue_group_create {
@@ -89,7 +93,31 @@ index 35e3a7c..fd8421c 100644
  
  /* BASE_CSF_NOTIFICATION_*: what a read() of the context's fd returns, 64 bytes each. */
  #define KBASE_CSF_NOTIFICATION_SIZE              64
-@@ -2558,10 +2603,28 @@ pan_kmod_kbase_csf_group_create(struct pan_kmod_dev *dev, unsigned nr_queues,
+@@ -2318,13 +2363,20 @@ kbase_csf_dev_init(struct kbase_kmod_dev *kdev)
+ 
+    /* CS_FEATURES: work registers - 1 in bits 0..7, scoreboards in 8..15 (0x7107f on the G720:
+     * 128 registers, 16 scoreboards). Four unpreserved registers, as panthor's firmware
+-    * interface reports. */
++    * interface reports. The counts are not reliable across kbase versions (a G610 reports
++    * 0x7085f: 96 registers, 8 scoreboards), so keep them in the shipping parts' ranges. */
+    const uint32_t cs_features = streams[0].features;
++   uint32_t cs_reg_count = (cs_features & 0xff) + 1;
++   uint32_t scoreboard_slot_count = (cs_features >> 8) & 0xff;
++   if (cs_reg_count != 96 && cs_reg_count != 128)
++      cs_reg_count = PAN_ARCH_MAJOR(kdev->base.props.gpu_id) >= 12 ? 128 : 96;
++   if (scoreboard_slot_count < 1 || scoreboard_slot_count > 16)
++      scoreboard_slot_count = 8;
+    kdev->csif = (struct drm_panthor_csif_info){
+       .csg_slot_count = req.out.group_num,
+       .cs_slot_count = groups[0].stream_num,
+-      .cs_reg_count = (cs_features & 0xff) + 1,
+-      .scoreboard_slot_count = (cs_features >> 8) & 0xff,
++      .cs_reg_count = cs_reg_count,
++      .scoreboard_slot_count = scoreboard_slot_count,
+       .unpreserved_cs_reg_count = 4,
+    };
+ 
+@@ -2558,10 +2610,28 @@ pan_kmod_kbase_csf_group_create(struct pan_kmod_dev *dev, unsigned nr_queues,
        },
     };
     if (pan_kmod_ioctl(dev->fd, KBASE_IOCTL_CS_QUEUE_GROUP_CREATE, &gc)) {
@@ -121,7 +149,7 @@ index 35e3a7c..fd8421c 100644
  
     for (unsigned q = 0; q < nr_queues; q++) {
        struct kbase_csf_ring *r = &g->ring[q];
-@@ -2697,8 +2760,23 @@ pan_kmod_kbase_csf_tiler_heap_create(struct pan_kmod_dev *dev, uint32_t chunk_si
+@@ -2697,8 +2767,23 @@ pan_kmod_kbase_csf_tiler_heap_create(struct pan_kmod_dev *dev, uint32_t chunk_si
        },
     };
     if (pan_kmod_ioctl(dev->fd, KBASE_IOCTL_CS_TILER_HEAP_INIT, &req)) {
@@ -147,3 +175,24 @@ index 35e3a7c..fd8421c 100644
     }
     *heap_ctx_va = req.out.gpu_heap_va;
     *first_chunk_va = req.out.first_chunk_va;
+@@ -2748,6 +2833,9 @@ pan_kmod_kbase_csf_submit(struct pan_kmod_kbase_csf_group *g,
+    struct kbase_csf_dev *c = kdev->csfq;
+    const unsigned K = kdev->csif.cs_reg_count - 4;
+    const uint64_t A = (uint64_t)K, V = (uint64_t)K + 2;
++   /* The scoreboard mask of this device, not the 16 of a 16-scoreboard part: the G610 has
++    * 8, and a mask naming slots 8..15 faults the firmware with an invalid instruction. */
++   const uint64_t all_sb = (1ull << kdev->csif.scoreboard_slot_count) - 1;
+ 
+    uint32_t mask = signal_queue_mask;
+    for (unsigned i = 0; i < nr_calls; i++)
+@@ -2814,8 +2902,8 @@ pan_kmod_kbase_csf_submit(struct pan_kmod_kbase_csf_group *g,
+          return 0;
+       kbase_csf_emit(r, cs_ins(CS_OP_MOVE32, V << 48));
+       kbase_csf_emit(r, cs_ins(CS_OP_FLUSH_CACHE2,
+-                               (V << 40) | (0xffffull << 16) | (1u << 4) | 1u)); /* clean */
+-      kbase_csf_emit(r, cs_ins(CS_OP_WAIT, 0xffffull << 16));
++                               (V << 40) | (all_sb << 16) | (1u << 4) | 1u)); /* clean */
++      kbase_csf_emit(r, cs_ins(CS_OP_WAIT, all_sb << 16));
+       kbase_csf_emit(r, cs_ins(CS_OP_ERROR_BARRIER, 0));
+       kbase_csf_emit(r, cs_ins(CS_OP_MOVE48, (A << 48) | (g->seq_va + q * 64)));
+       kbase_csf_emit(r, cs_ins(CS_OP_MOVE48, (V << 48) | 1));
