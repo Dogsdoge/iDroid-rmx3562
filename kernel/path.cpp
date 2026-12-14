@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cerrno>
 #include <cstdio>
+#include <dirent.h>
 #include <fcntl.h>
 #include <string>
 #include <string_view>
@@ -158,6 +159,16 @@ void set_shm_parent(const char* dir) {
 }
 
 const char* shm_dir() { return g_shm; }
+
+void clear_shm() {
+  DIR* d = opendir(g_shm);
+  if (!d) return;
+  while (struct dirent* e = readdir(d)) {
+    if (e->d_name[0] == '.') continue;
+    unlinkat(dirfd(d), e->d_name, 0);
+  }
+  closedir(d);
+}
 const char* cwd() { return t_cwd.empty() ? g_cwd : t_cwd.c_str(); }
 
 int chdir(const char* guest, bool thread) {
