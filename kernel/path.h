@@ -27,6 +27,9 @@ size_t root_len();
 // (--scratch), so that a program can run beside a system booted on the same root.
 void set_shm_parent(const char* host_dir);
 const char* shm_dir();
+// Removes what an earlier boot left in the shared memory directory, so this boot starts
+// with the empty namespace XNU gives it: init_featureflags opens its object with O_EXCL.
+void clear_shm();
 // The calling thread's working directory (a resolved guest path): its own, or else the
 // process's.
 const char* cwd();
