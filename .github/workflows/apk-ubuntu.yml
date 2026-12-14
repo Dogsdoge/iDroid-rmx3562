@@ -214,9 +214,11 @@ jobs:
           export LLVM_CONFIG=/usr/lib/llvm-21/bin/llvm-config
           grep -q KBASE_IOCTL_CS_TILER_HEAP_INIT_1_13 panvk-src/src/panfrost/lib/kmod/kbase_kmod.c
           (cd panvk-src && ./build.sh "$ANDROID_NDK")
-          test -s panvk-src/dist/libvulkan_panfrost.so
-          cp panvk-src/dist/libvulkan_panfrost.so build/gpu/driver/
-          cat panvk-src/dist/NOTICE.txt >> build/gpu/driver/LICENSES.txt
+          rm -rf panvk-src/dist/pkg && mkdir -p panvk-src/dist/pkg
+          unzip -oq panvk-src/dist/mali-panvk-*.zip -d panvk-src/dist/pkg
+          test -s panvk-src/dist/pkg/libvulkan_panfrost.so
+          cp panvk-src/dist/pkg/libvulkan_panfrost.so build/gpu/driver/
+          cat panvk-src/dist/pkg/NOTICE.txt >> build/gpu/driver/LICENSES.txt
           ls -l build/gpu/driver/libvulkan_panfrost.so
 
       - name: PanVK faux123 in the PanVK slot (Mali-G610, Mesa 26.3)
