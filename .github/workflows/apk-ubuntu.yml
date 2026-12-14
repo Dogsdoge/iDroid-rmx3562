@@ -14,6 +14,18 @@ on:
         description: 'Replace the official Turnip with PanVK (Mali-G610, faux123 v1.1.9)'
         type: boolean
         default: false
+      panvk_r10:
+        description: 'Add upstream-tested PanVK r10 (Mesa 27) as libvulkan_panfrost.so'
+        type: boolean
+        default: false
+      base_apk_url:
+        description: 'Optional base APK or artifact ZIP URL (default official v0.7.1)'
+        type: string
+        required: false
+      base_apk_sha256:
+        description: 'SHA256 of the APK inside base_apk_url (required with it)'
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -29,6 +41,8 @@ jobs:
       OFFICIAL_APK_SHA256: 3efc60c073416c7b2c94468dd976b61822ce7494e96ad98542eaa8526798588c
       PANVK_URL: https://github.com/faux123/panvk-faux123-driver-ace/releases/download/v1.1.9/panvk_faux123_v1.1.9.adpkg.zip
       PANVK_SHA256: b611ea3217b28b8e965cd6ecfc622f0fef59f00c19ea1b417092e13c23038630
+      PANVK_R10_URL: https://github.com/JimVulkan/mali-panvk/releases/download/v1.6.0/mali-panvk-27.0.0-devel-r10.zip
+      PANVK_R10_SHA256: 7e97db4d79d81ec9461d1e0676b62a865561cb56e21c151693aa25ffbe749f1c
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,12 +70,25 @@ jobs:
           test -f "$ANDROID_HOME/platforms/android-36/android.jar"
           test -d "$ANDROID_NDK"
 
-      - name: Prebuilt parts from the official v0.7.1 APK
+      - name: Prebuilt parts from the base APK
+        env:
+          BASE_INPUT: ${{ github.event.inputs.base_apk_url }}
+          BASE_SHA_INPUT: ${{ github.event.inputs.base_apk_sha256 }}
         run: |
-          curl -fsSL -o official.apk "$OFFICIAL_APK_URL"
-          echo "$OFFICIAL_APK_SHA256  official.apk" | sha256sum -c -
           rm -rf /tmp/official && mkdir -p /tmp/official
-          unzip -q official.apk -d /tmp/official
+          if [ -n "${BASE_INPUT:-}" ]; then
+            curl -fsSL -o base.zip "$BASE_INPUT"
+            rm -rf /tmp/base && mkdir -p /tmp/base
+            unzip -q base.zip -d /tmp/base
+            APK=$(find /tmp/base -maxdepth 2 -name '*.apk' | head -1)
+            test -n "$APK"
+            echo "$BASE_SHA_INPUT  $APK" | sha256sum -c -
+            unzip -q "$APK" -d /tmp/official
+          else
+            curl -fsSL -o official.apk "$OFFICIAL_APK_URL"
+            echo "$OFFICIAL_APK_SHA256  official.apk" | sha256sum -c -
+            unzip -q official.apk -d /tmp/official
+          fi
 
           mkdir -p build/camera build/guest-audio build/guest-installer build/guest-dns
           cp /tmp/official/assets/camera/ISP.mediacapture build/camera/
@@ -85,10 +112,9 @@ jobs:
           ls -l build/camera build/guest-audio build/guest-installer build/guest-dns \
                 build/gpu/host/bin build/gpu/host/lib build/gpu/bundle build/gpu/driver
 
-      # Opt-in: Mali-G610 has no Vulkan 1.3 in the vendor driver, so the GPU host
-      # otherwise stays on the CPU path (30 fps, CPU-bound). PanVK on mali_kbase
-      # reported 55.7 fps on 2026-12-11 but hung after ~2 min; the probe decides
-      # whether this host accepts it at all.
+      # Opt-in: Mali-G610's vendor Vulkan is below metal2vulkan's floor; PanVK on
+      # mali_kbase is the only hardware path. The 12-11 "2-minute hang" is
+      # withdrawn (likely screen/surface loss); test with the screen kept on.
       - name: PanVK driver (Mali-G610, Vulkan on mali_kbase)
         if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.panvk == 'true' }}
         run: |
@@ -104,6 +130,19 @@ jobs:
             echo
             cat /tmp/official/assets/NOTICES.txt
           } > build/gpu/driver/LICENSES.txt
+          ls -l build/gpu/driver
+
+      # Upstream's tested Mali path: a separate libvulkan_panfrost.so that the
+      # GPU host loads through libadrenotools, with its driver identity check.
+      - name: PanVK r10 driver (Mali-G610, Mesa 27)
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.panvk_r10 == 'true' }}
+        run: |
+          curl -fsSL -o panvk-r10.zip "$PANVK_R10_URL"
+          echo "$PANVK_R10_SHA256  panvk-r10.zip" | sha256sum -c -
+          rm -rf /tmp/panvk-r10 && mkdir -p /tmp/panvk-r10
+          unzip -q panvk-r10.zip -d /tmp/panvk-r10
+          cp /tmp/panvk-r10/libvulkan_panfrost.so build/gpu/driver/
+          cat /tmp/panvk-r10/NOTICE.txt >> build/gpu/driver/LICENSES.txt
           ls -l build/gpu/driver
 
       - name: ikernel
@@ -129,7 +168,9 @@ jobs:
           if grep '^build-apk.sh: no' build/apk.log | grep -v 'mac'; then exit 1; fi
           mkdir -p out
           cp build/apk/cocoon.apk out/cocoon-rmx3562.apk
-          if [ "${{ github.event.inputs.panvk }}" = "true" ]; then
+          if [ "${{ github.event.inputs.panvk_r10 }}" = "true" ]; then
+            echo "panvk=r10 (Mesa 27)" > out/panvk.txt
+          elif [ "${{ github.event.inputs.panvk }}" = "true" ]; then
             echo "panvk=ours (faux123 v1.1.9)" > out/panvk.txt
           fi
           (cd out && sha256sum cocoon-rmx3562.apk > cocoon-rmx3562.apk.sha256)
@@ -137,5 +178,5 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: cocoon-rmx3562${{ github.event.inputs.panvk == 'true' && '-panvk' || '' }}
+          name: cocoon-rmx3562${{ github.event.inputs.panvk_r10 == 'true' && '-panvk-r10' || github.event.inputs.panvk == 'true' && '-panvk' || '' }}
           path: out/
