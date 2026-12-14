@@ -159,7 +159,7 @@ final class Kernel {
             panelPort = port;
             savePort(c, port);
             Log.i(TAG, "booted: " + ikernel);
-            DebugLog.event(c, "kernel", "started pid=" + process.pid());
+            DebugLog.event(c, "kernel", "ikernel started");
             watchEnd(c.getApplicationContext(), process, ended, thisBoot);
             return State.RUNNING;
         } catch (IOException e) {
