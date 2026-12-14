@@ -66,6 +66,11 @@ uint64_t trap(uint32_t index, const uint64_t* p);
 bool hold(uint32_t id, Props* layout, void** base);
 void unhold(uint32_t id);
 
+// The display's framebuffer: one surface of the panel's size for the window server's
+// framebuffer client (selector 3, GetLayerDefaultSurface), the same one for a given size.
+// Zero when there is no room for it.
+uint32_t for_display(uint32_t w, uint32_t h);
+
 // For the GPU (the bundle's ask for a surface's block in place): where the pixels of surface
 // `id`, which this process maps at `base` and asks `length` bytes of, lie in the surface RAM,
 // as whole pages. False for a surface that lies in none, or is not that. The surface's CPU

@@ -552,6 +552,52 @@ static int32_t change_bulk_attachments(uint32_t id, const uint8_t* from, uint64_
   return 0;
 }
 
+// The display's framebuffer (the window server's framebuffer client, selector 3): a surface
+// of the panel's size that the renderer draws into. The same surface answers every ask for the
+// same size, so the display shows what was drawn into it.
+uint32_t for_display(uint32_t w, uint32_t h) {
+  {
+    shm::Hold hold(g->lock);
+    for (auto& s : g->s)
+      if (s.used && s.p.width == w && s.p.height == h) return s.id;
+  }
+  Props p{};
+  p.width = w;
+  p.height = h;
+  p.pixel_format = 0x42475241;  // 'ARGB'
+  p.bytes_per_element = 4;
+  p.element_width = 1;
+  p.element_height = 1;
+  if (!layout(p)) return 0;
+  uint32_t id = 0;
+  int ram_fd = -1;
+  uint64_t ram_size = 0, ram_at = 0;
+  const uint64_t ram_len = kStatePage + p.alloc_size;
+  bool in_ram = gpu::surface_ram(&ram_fd, &ram_size);
+  {
+    shm::Hold hold(g->lock);
+    in_ram = in_ram && ram_room(ram_len, ram_size, &ram_at);
+    for (auto& s : g->s)
+      if (!s.used) {
+        id = g->next_id++;
+        s = {true, id, 1, p, in_ram, false, false, ram_at, ram_len};
+        break;
+      }
+  }
+  if (!id) return 0;
+  Local l;
+  if (!attach(id, p.alloc_size, true, &l, in_ram, ram_at)) {
+    drop_global(id);
+    return 0;
+  }
+  uint64_t rid = 0x100001000ull + id;
+  memcpy(reinterpret_cast<void*>(l.addr + kStRegistryId), &rid, 8);
+  *reinterpret_cast<uint8_t*>(l.addr + kStDisplayable) = 1;
+  word(l, kStSeed)->store(1);
+  ILOG(kMissing, "IOSurface display id %u %ux%u at %#llx", id, w, h, (unsigned long long)l.addr);
+  return id;
+}
+
 int32_t method(uint32_t selector, const std::vector<uint64_t>& in, const std::string& struct_in,
                const Props* props, std::vector<uint64_t>& out, std::vector<uint8_t>& struct_out) {
   switch (selector) {
