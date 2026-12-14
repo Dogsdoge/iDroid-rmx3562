@@ -100,6 +100,10 @@ public final class ConsoleActivity extends Activity {
         LinearLayout h = ui.card(body, getString(R.string.console_log_gpu));
         if (gpu == null) ui.noteRow(h, getString(R.string.console_no_log), null, ui.textSecondary);
         else ui.code(h, gpu);
+
+        LinearLayout d = ui.card(body, getString(R.string.console_debug));
+        ui.row(d, getString(R.string.debug_title), getString(R.string.console_debug_detail),
+                v -> startActivity(new android.content.Intent(this, DebugActivity.class)));
     }
 
     private static String tail(File f, int lines) {

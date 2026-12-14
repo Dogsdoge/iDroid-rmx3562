@@ -21,6 +21,7 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
+        android:name=".App"
         android:label="Cocoon"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
@@ -63,6 +64,11 @@
             android:screenOrientation="portrait" />
         <activity
             android:name=".SetupActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Idroid"
+            android:screenOrientation="portrait" />
+        <activity
+            android:name=".DebugActivity"
             android:exported="false"
             android:theme="@style/Theme.Idroid"
             android:screenOrientation="portrait" />

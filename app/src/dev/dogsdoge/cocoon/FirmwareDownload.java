@@ -224,6 +224,7 @@ final class FirmwareDownload {
         status.speed = 0;
         status.done = have(context);
         int wait = 2;
+        DebugLog.event(context, "firmware", "download start, have=" + status.done);
         while (true) {
             status.phase = Phase.CONNECTING;
             status.done = have(context);  // less what chunks cut short by a failure had of themselves
@@ -236,12 +237,15 @@ final class FirmwareDownload {
                     wait = 2;
                 }
                 status.phase = Phase.DONE;
+                DebugLog.event(context, "firmware", "download done");
                 return;
             } catch (Stopped e) {
                 status.phase = Phase.PAUSED;
+                DebugLog.event(context, "firmware", "download paused");
                 return;
             } catch (Failed e) {
                 Log.e(TAG, "firmware download failed", e);
+                DebugLog.event(context, "firmware", "download failed: " + e.getMessage());
                 status.error = e.getMessage();
                 status.noSpace = e.noSpace;
                 status.phase = Phase.FAILED;

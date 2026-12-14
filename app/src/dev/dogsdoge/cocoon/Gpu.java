@@ -145,12 +145,14 @@ final class Gpu {
                         Collections.addAll(cmd, "--mode", panel[0] + "x" + panel[1]);
                 }
                 Collections.addAll(cmd, "--display", libs + "/libidroidrelay.so", SOCKET);
+                DebugLog.event(c, "gpu", "host " + cmd);
                 long from = log.length();
                 Process p = launch(cmd, dir, log, small);
                 // It listens once it has its device: a moment where there is one.
                 if (listens(p, log, from, SOCKET)) {
                     Log.i(TAG, "the GPU's host is up (" + (turnip ? "Turnip" : "the device's driver")
                             + (small ? ", for the apps alone" : "") + ")");
+                    DebugLog.event(c, "gpu", "host up " + (turnip ? "turnip" : "native") + (small ? " apps" : ""));
                     remember(c, home, turnip);
                     List<String> o = options(c, home);
                     if (small) Collections.addAll(o, "--gpu-not", "backboardd");
@@ -178,6 +180,7 @@ final class Gpu {
      * carries it. A few seconds; not on the main thread.
      */
     static Probe probe(Context c) {
+        DebugLog.event(c, "gpu", "probe start");
         if (!supportsHost()) return Probe.NO_HOST;
         File host = new File(c.getApplicationInfo().nativeLibraryDir, HOST);
         if (!host.exists()) return Probe.NO_HOST;
@@ -200,6 +203,7 @@ final class Gpu {
                 boolean ended = end(p);
                 if (up) {
                     remember(c, home, turnip);
+                    DebugLog.event(c, "gpu", "probe ok " + (pass == 1 ? "apps" : "full") + " " + (turnip ? "turnip" : "native"));
                     return pass == 1 ? Probe.APPS : Probe.YES;
                 }
                 if (!ended) { stuck = true; break; }

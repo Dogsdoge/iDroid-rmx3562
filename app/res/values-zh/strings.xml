@@ -294,4 +294,42 @@
     <string name="home_tab_settings">设置</string>
     <string name="home_setup_needed">需要完成首次设置</string>
     <string name="home_finish_setup">完成设置</string>
+
+    <!-- 调试页（DebugActivity）：App 日志、两个开关、调试包。 -->
+    <string name="settings_debug">调试</string>
+    <string name="settings_debug_detail">详细日志、调试包、root 诊断</string>
+    <string name="debug_title">调试</string>
+    <string name="debug_switches">开关</string>
+    <string name="debug_verbose">详细日志</string>
+    <string name="debug_verbose_detail">把 App 的事件写进 files/logs/app.log</string>
+    <string name="debug_kernel">内核详细日志</string>
+    <string name="debug_kernel_detail">把 --log 写进 ikernel.args；下次启动 iOS 生效</string>
+    <string name="debug_gpu">GPU trace</string>
+    <string name="debug_gpu_detail">把 --trace 写进 gpu-host.args；更慢更大；下次启动 iOS 生效</string>
+    <string name="debug_root">Root 诊断</string>
+    <string name="debug_root_detail">用 su 只读读取 dmesg、logcat、dumpsys、ps；首次会弹 Magisk 授权</string>
+    <string name="debug_state">状态</string>
+    <string name="debug_root_state">Root</string>
+    <string name="debug_app_log">app.log</string>
+    <string name="debug_last_bundle">最近调试包</string>
+    <string name="debug_none">还没有</string>
+    <string name="debug_logs">日志</string>
+    <string name="debug_collect">收集调试包</string>
+    <string name="debug_share_last">分享最近一次</string>
+    <string name="debug_clear">清空日志</string>
+    <string name="debug_clear_detail">删除 app.log 和缓存调试包；不动 guest 日志</string>
+    <string name="debug_clear_confirm">清空 App 日志和缓存的调试包？</string>
+    <string name="debug_refresh">刷新</string>
+    <string name="debug_no_log">还没有日志。</string>
+    <string name="debug_root_unchecked">未检查：打开开关会询问</string>
+    <string name="debug_root_ok">可用</string>
+    <string name="debug_root_no">未授权</string>
+    <string name="debug_root_granted">Root 已授权：诊断会进调试包</string>
+    <string name="debug_root_denied">Root 未授权；调试包仍含 App 侧日志</string>
+    <string name="debug_write_failed">写不进选项文件</string>
+    <string name="debug_collecting">正在收集…</string>
+    <string name="debug_collected">已生成 %1$s（%2$s）</string>
+    <string name="debug_collect_failed">收集失败：%1$s</string>
+    <string name="console_debug">调试</string>
+    <string name="console_debug_detail">App 日志、开关和调试包</string>
 </resources>

@@ -552,6 +552,7 @@ public final class MainActivity extends Activity {
             boolean first = Setup.firstBoot(app);  // before the boot: it makes what tells
             BootStats previous = Kernel.stats;
             Kernel.State state = Kernel.boot(app);
+            DebugLog.event(app, "main", "boot " + state);
             BootStats current = Kernel.stats;
             panel.observe(startLink, current, previous != current);
             int port = Kernel.panelPort;

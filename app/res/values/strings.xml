@@ -305,4 +305,42 @@
     <string name="home_tab_settings">Settings</string>
     <string name="home_setup_needed">Setup needs finishing</string>
     <string name="home_finish_setup">Finish setup</string>
+
+    <!-- The debug page (DebugActivity): the app log, the two switches, the bundle. -->
+    <string name="settings_debug">Debug</string>
+    <string name="settings_debug_detail">Detailed logs, a debug bundle, root diagnostics</string>
+    <string name="debug_title">Debug</string>
+    <string name="debug_switches">Switches</string>
+    <string name="debug_verbose">Detailed log</string>
+    <string name="debug_verbose_detail">Write this app\'s events to files/logs/app.log</string>
+    <string name="debug_kernel">Kernel log</string>
+    <string name="debug_kernel_detail">Add --log to ikernel.args: takes effect at the next iOS start</string>
+    <string name="debug_gpu">GPU trace</string>
+    <string name="debug_gpu_detail">Add --trace to gpu-host.args: slower and larger; next iOS start</string>
+    <string name="debug_root">Root diagnostics</string>
+    <string name="debug_root_detail">Run su (read-only) for dmesg, logcat, dumpsys and ps; Magisk asks once</string>
+    <string name="debug_state">State</string>
+    <string name="debug_root_state">Root</string>
+    <string name="debug_app_log">app.log</string>
+    <string name="debug_last_bundle">Last bundle</string>
+    <string name="debug_none">None yet</string>
+    <string name="debug_logs">Logs</string>
+    <string name="debug_collect">Collect a debug bundle</string>
+    <string name="debug_share_last">Share the last bundle</string>
+    <string name="debug_clear">Clear the log</string>
+    <string name="debug_clear_detail">Delete app.log and the cached bundles; the guest logs stay</string>
+    <string name="debug_clear_confirm">Clear the app log and the cached debug bundles?</string>
+    <string name="debug_refresh">Refresh</string>
+    <string name="debug_no_log">No log yet.</string>
+    <string name="debug_root_unchecked">Not checked: turn the switch on to ask</string>
+    <string name="debug_root_ok">Available</string>
+    <string name="debug_root_no">Not granted</string>
+    <string name="debug_root_granted">Root granted: diagnostics are in the bundle</string>
+    <string name="debug_root_denied">Root not granted; the bundle keeps the app-side logs</string>
+    <string name="debug_write_failed">Cannot write the option file</string>
+    <string name="debug_collecting">Collecting…</string>
+    <string name="debug_collected">Collected %1$s (%2$s)</string>
+    <string name="debug_collect_failed">Could not collect: %1$s</string>
+    <string name="console_debug">Debug</string>
+    <string name="console_debug_detail">The app log, the switches and a debug bundle</string>
 </resources>

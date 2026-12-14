@@ -109,6 +109,7 @@ final class FirmwareInstall {
         status.startedAt = System.nanoTime();
         status.error = null;
         status.phase = Phase.RUNNING;
+        DebugLog.event(context, "install", "start " + device.model);
         File home = Kernel.home(context), root = new File(home, "root"), staging = staging(context);
         String libs = context.getApplicationInfo().nativeLibraryDir;
         String lastError = null;
@@ -164,12 +165,14 @@ final class FirmwareInstall {
             status.done = total();
             status.phase = Phase.DONE;
             Log.i(TAG, "firmware installed");
+            DebugLog.event(context, "install", "done " + device.model);
             return true;
         } catch (IOException | InterruptedException | RuntimeException e) {
             Log.e(TAG, "firmware install failed (files/fwprep.log)", e);
             String message = stopped ? null : integrityError(device, lastError);
             status.error = message != null ? message : context.getString(R.string.install_failed, e.getMessage());
             status.phase = stopped ? Phase.IDLE : Phase.FAILED;
+            DebugLog.event(context, "install", "failed: " + status.error);
             return false;
         } finally {
             Process p = process;

@@ -111,6 +111,7 @@ public final class HomeActivity extends Activity {
             boolean fw = Kernel.hasFirmware(app);
             boolean needsSetup = Setup.needed(app);
             boolean run = fw && !needsSetup && Kernel.running(app);
+            DebugLog.event(app, "home", "firmware=" + fw + " setup=" + needsSetup + " running=" + run);
             runOnUiThread(() -> {
                 firmware = fw;
                 setup = needsSetup;

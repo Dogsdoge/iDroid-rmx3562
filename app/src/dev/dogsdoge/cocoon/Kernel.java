@@ -143,6 +143,7 @@ final class Kernel {
         File ended = new File(home, "ikernel.reboot");
         ended.delete();  // what an earlier system said as it ended
         final int thisBoot = generation;
+        DebugLog.event(c, "kernel", "boot " + cmd);
         try {
             process = new ProcessBuilder(cmd)
                     .directory(home)
@@ -158,6 +159,7 @@ final class Kernel {
             panelPort = port;
             savePort(c, port);
             Log.i(TAG, "booted: " + ikernel);
+            DebugLog.event(c, "kernel", "started pid=" + process.pid());
             watchEnd(c.getApplicationContext(), process, ended, thisBoot);
             return State.RUNNING;
         } catch (IOException e) {
@@ -169,6 +171,7 @@ final class Kernel {
         synchronized (boot) { boot.failed = true; }
         ExitReport.save(c, 0, 0, 0);
         Log.e(TAG, reason, e);
+        DebugLog.event(c, "kernel", "failed: " + reason + " (" + e + ")");
         return State.FAILED;
     }
 
