@@ -321,6 +321,7 @@ final class Gpu {
             Collections.addAll(o,
                     "--env", "IDROID_VULKAN_DRIVER_NAME=" + PANVK,
                     "--env", "PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1",
+                    "--env", "M2V_SMALL_FLOOR=1",
                     "--env", "MESA_VK_ENABLE_SUBMIT_THREAD=1",
                     "--driver", libs);
         } else {

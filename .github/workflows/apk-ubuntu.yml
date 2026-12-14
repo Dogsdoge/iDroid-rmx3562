@@ -22,6 +22,10 @@ on:
         description: 'Put faux123 PanVK (Mesa 26.3, works on our kbase) in the PanVK slot'
         type: boolean
         default: false
+      gpu_host:
+        description: 'Build the GPU host and library from this tree (floor patch, M2V_SMALL_FLOOR)'
+        type: boolean
+        default: false
       base_apk_url:
         description: 'Optional base APK or artifact ZIP URL (default official v0.7.1)'
         type: string
@@ -165,6 +169,23 @@ jobs:
             cat /tmp/official/assets/NOTICES.txt
           } >> build/gpu/driver/LICENSES.txt
           ls -l build/gpu/driver
+
+      - name: GPU host and library from source
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.gpu_host == 'true' }}
+        run: |
+          set -e
+          sudo apt-get update -q
+          sudo apt-get install -y -q clang lld git curl unzip
+          if [ ! -x "$HOME/.cargo/bin/rustup" ]; then
+            curl -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none --profile minimal
+          fi
+          . "$HOME/.cargo/env"
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustup toolchain install nightly-2026-11-03 --profile minimal
+          rustup target add aarch64-linux-android --toolchain nightly-2026-11-03
+          scripts/gpu-sources.sh reims-vgpu metal2vulkan libadrenotools
+          scripts/build-gpu.sh lib host
+          ls -l build/gpu/dist/lib build/gpu/dist/bin build/gpu/host/bin build/gpu/host/lib
 
       - name: ikernel
         run: scripts/build.sh
