@@ -207,7 +207,8 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q meson ninja-build glslang-tools pkg-config \
             python3-mako python3-packaging python3-yaml \
-            llvm-21-dev libclang-21-dev clang-21 libclc-21-dev libllvmspirvlib-21-dev
+            llvm-21-dev libclang-21-dev clang-21 libclc-21-dev libllvmspirvlib-21-dev \
+            libspirv-tools-dev
           # The runner's default LLVM is 22 while its LLVMSPIRVLib is 21.1; Mesa requires
           # the two to match, so name the LLVM 21 config the packages above installed.
           export LLVM_CONFIG=/usr/lib/llvm-21/bin/llvm-config
