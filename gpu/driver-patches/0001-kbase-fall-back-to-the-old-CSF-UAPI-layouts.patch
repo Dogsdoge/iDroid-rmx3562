@@ -1,7 +1,8 @@
-From 4b4b22f5db55a240434d34c29f355b2143c53a46 Mon Sep 17 00:00:00 2001
+From 43ee64607be6ff41ae1a0fa9fef68d787eab0b90 Mon Sep 17 00:00:00 2001
 From: iDroid <idroid@localhost>
 Date: Mon, 14 Dec 2026 18:46:23 +0800
-Subject: [PATCH] kbase: run on the old CSF UAPI and 8-scoreboard parts
+Subject: [PATCH] kbase: run on the old CSF UAPI, 8-scoreboard parts and an
+ executable VA zone
 
 Mali kbase below UAPI 1.7 has only the 1.6 queue-group request (32 bytes at
 number 42), and below UAPI 1.14 only the 1.13 tiler-heap request (16 bytes at
@@ -13,15 +14,80 @@ The G610 reports 96 CS registers and 8 scoreboards. The submission wrapper's
 completion flush and wait named all 16 scoreboards, which this firmware refuses
 as CS_FATAL.EXCEPTION_TYPE 0x49 (FATAL_CS_INVALID_INSTRUCTION); use the counts
 the CSIF reports, and keep implausible CSIF counts in the shipping ranges.
+
+MEM_EXEC_INIT was issued after MEM_JIT_INIT, and kbase_region_tracker_init_exec()
+refuses with EPERM once kctx->jit_va is set (the EXEC_VA zone must come before
+JIT's CUSTOM_VA). Without the zone, kbase silently ORs BASE_MEM_SAME_VA into a
+GPU_EX allocation and returns a mapping cookie (0x41000) instead of an address;
+the driver stored that cookie as gpu_va and the GPU faulted on AS1 VA 0x41000
+(device lost). Ask for the executable VA zone first, and when a GPU_EX allocation
+still comes back as SAME_VA, map its cookie like an ordinary SAME_VA BO and free
+it by munmap.
 ---
- src/panfrost/lib/kmod/kbase_kmod.c | 108 ++++++++++++++++++++++++++---
- 1 file changed, 98 insertions(+), 10 deletions(-)
+ src/panfrost/lib/kmod/kbase_kmod.c | 133 +++++++++++++++++++++++++----
+ 1 file changed, 116 insertions(+), 17 deletions(-)
 
 diff --git a/src/panfrost/lib/kmod/kbase_kmod.c b/src/panfrost/lib/kmod/kbase_kmod.c
-index 35e3a7c..9e40f98 100644
+index 35e3a7c..dd5c404 100644
 --- a/src/panfrost/lib/kmod/kbase_kmod.c
 +++ b/src/panfrost/lib/kmod/kbase_kmod.c
-@@ -2093,6 +2093,28 @@ union kbase_ioctl_cs_queue_group_create {
+@@ -514,9 +514,15 @@ kbase_kmod_dev_create(int fd, uint32_t flags, const struct pan_kmod_allocator *a
+ 
+       /* Reserve the executable VA zone. Without this, an allocation asking for GPU_EX is
+        * silently downgraded to SAME_VA and returns a cookie instead of an address -- silently,
+-       * because nothing fails: the allocation succeeds and only the address is wrong. Not fatal
+-       * if the kernel refuses it; shader BOs then just live in the ordinary zone. */
++       * because nothing fails: the allocation succeeds and only the address is wrong.
++       *
++       * This must come BEFORE MEM_JIT_INIT: kbase_region_tracker_init_exec() refuses with
++       * EPERM once kctx->jit_va is set ("the EXEC_VA zone must come before JIT's CUSTOM_VA").
++       * It is not fatal if the kernel refuses it; executable allocations then come back as
++       * SAME_VA, and kbase_kmod_bo_alloc() maps their cookie like any SAME_VA allocation. */
+       struct kbase_ioctl_mem_exec_init ei = {.va_pages = KBASE_EXEC_ZONE_PAGES};
++      if (pan_kmod_ioctl(fd, KBASE_IOCTL_MEM_EXEC_INIT, &ei))
++         mesa_logw("kbase: MEM_EXEC_INIT failed (err=%d); executable BOs will be SAME_VA", errno);
+ 
+       /* CSF: the kernel's own allocations for this context (tiler heap contexts and chunks)
+        * come from the CUSTOM_VA zone, which a 64-bit context only has once JIT is initialised:
+@@ -531,8 +537,6 @@ kbase_kmod_dev_create(int fd, uint32_t flags, const struct pan_kmod_allocator *a
+          if (pan_kmod_ioctl(fd, KBASE_IOCTL_MEM_JIT_INIT, &jit))
+             mesa_logw("kbase: MEM_JIT_INIT failed (err=%d); no tiler heap", errno);
+       }
+-      if (pan_kmod_ioctl(fd, KBASE_IOCTL_MEM_EXEC_INIT, &ei))
+-         mesa_logw("kbase: MEM_EXEC_INIT failed (err=%d); executable BOs will be SAME_VA", errno);
+    }
+ 
+    const struct pan_kmod_driver drv_info = {
+@@ -619,7 +623,8 @@ kbase_kmod_dev_query_user_va_range(const struct pan_kmod_dev *dev)
+  * one exception is the odd record above, and it is the only one with the GPU_EX bit:
+  * executable allocations come from a separate zone with real addresses. That zone does not exist
+  * until ioctl 38 reserves it, which is why the vendor calls it exactly once at startup and why,
+- * without it, even flags 0x17 comes back as a cookie. Measured as an A/B.
++ * without it, even flags 0x17 comes back as a cookie. Measured as an A/B. It must be asked for
++ * before MEM_JIT_INIT: the kernel refuses MEM_EXEC_INIT with EPERM once JIT's zone exists.
+  *
+  * Consequences, each of them measured rather than reasoned:
+  *
+@@ -688,10 +693,16 @@ kbase_kmod_bo_alloc(struct pan_kmod_dev *dev, struct pan_kmod_vm *exclusive_vm,
+       return NULL;
+    }
+ 
+-   bo->exec = exec;
++   /* An executable allocation has an address of its own only where the context has an EXEC_VA
++    * zone. Without one (MEM_EXEC_INIT refused or not done) kbase silently forces SAME_VA on it
++    * and returns a mapping cookie in out.gpu_va, with BASE_MEM_SAME_VA in out.flags; taking
++    * that cookie as the GPU address puts the shader at VA 0x41000 and the GPU faults on it.
++    * A downgraded allocation is an ordinary SAME_VA one: map the cookie for the address, and
++    * let munmap of the anchor free it. */
++   bo->exec = exec && !(req.out.flags & (BASE_MEM_SAME_VA | BASE_MEM_NEED_MMAP));
+    bo->anchor = NULL;
+ 
+-   if (exec) {
++   if (bo->exec) {
+       /* The exec zone hands back the address itself. Leave the mapping to whoever wants one:
+        * this zone allows only a single mmap, so taking an anchor here would spend it. */
+       bo->gpu_va = req.out.gpu_va;
+@@ -2093,6 +2104,28 @@ union kbase_ioctl_cs_queue_group_create {
     } out;
  };
  
@@ -50,7 +116,7 @@ index 35e3a7c..9e40f98 100644
  struct kbase_ioctl_cs_queue_group_term {
     uint8_t group_handle;
     uint8_t padding[7];
-@@ -2137,6 +2159,25 @@ union kbase_ioctl_cs_tiler_heap_init {
+@@ -2137,6 +2170,25 @@ union kbase_ioctl_cs_tiler_heap_init {
     } out;
  };
  
@@ -76,7 +142,7 @@ index 35e3a7c..9e40f98 100644
  struct kbase_ioctl_cs_tiler_heap_term {
     uint64_t gpu_heap_va;
  };
-@@ -2151,12 +2192,16 @@ struct kbase_ioctl_cs_tiler_heap_term {
+@@ -2151,12 +2203,16 @@ struct kbase_ioctl_cs_tiler_heap_term {
     _IOW(KBASE_IOCTL_TYPE, 43, struct kbase_ioctl_cs_queue_group_term)
  #define KBASE_IOCTL_CS_TILER_HEAP_INIT                                                            \
     _IOWR(KBASE_IOCTL_TYPE, 48, union kbase_ioctl_cs_tiler_heap_init)
@@ -93,7 +159,7 @@ index 35e3a7c..9e40f98 100644
  
  /* BASE_CSF_NOTIFICATION_*: what a read() of the context's fd returns, 64 bytes each. */
  #define KBASE_CSF_NOTIFICATION_SIZE              64
-@@ -2318,13 +2363,20 @@ kbase_csf_dev_init(struct kbase_kmod_dev *kdev)
+@@ -2318,13 +2374,20 @@ kbase_csf_dev_init(struct kbase_kmod_dev *kdev)
  
     /* CS_FEATURES: work registers - 1 in bits 0..7, scoreboards in 8..15 (0x7107f on the G720:
      * 128 registers, 16 scoreboards). Four unpreserved registers, as panthor's firmware
@@ -117,7 +183,7 @@ index 35e3a7c..9e40f98 100644
        .unpreserved_cs_reg_count = 4,
     };
  
-@@ -2558,10 +2610,28 @@ pan_kmod_kbase_csf_group_create(struct pan_kmod_dev *dev, unsigned nr_queues,
+@@ -2558,10 +2621,28 @@ pan_kmod_kbase_csf_group_create(struct pan_kmod_dev *dev, unsigned nr_queues,
        },
     };
     if (pan_kmod_ioctl(dev->fd, KBASE_IOCTL_CS_QUEUE_GROUP_CREATE, &gc)) {
@@ -149,7 +215,7 @@ index 35e3a7c..9e40f98 100644
  
     for (unsigned q = 0; q < nr_queues; q++) {
        struct kbase_csf_ring *r = &g->ring[q];
-@@ -2697,8 +2767,23 @@ pan_kmod_kbase_csf_tiler_heap_create(struct pan_kmod_dev *dev, uint32_t chunk_si
+@@ -2697,8 +2778,23 @@ pan_kmod_kbase_csf_tiler_heap_create(struct pan_kmod_dev *dev, uint32_t chunk_si
        },
     };
     if (pan_kmod_ioctl(dev->fd, KBASE_IOCTL_CS_TILER_HEAP_INIT, &req)) {
@@ -175,7 +241,7 @@ index 35e3a7c..9e40f98 100644
     }
     *heap_ctx_va = req.out.gpu_heap_va;
     *first_chunk_va = req.out.first_chunk_va;
-@@ -2748,6 +2833,9 @@ pan_kmod_kbase_csf_submit(struct pan_kmod_kbase_csf_group *g,
+@@ -2748,6 +2844,9 @@ pan_kmod_kbase_csf_submit(struct pan_kmod_kbase_csf_group *g,
     struct kbase_csf_dev *c = kdev->csfq;
     const unsigned K = kdev->csif.cs_reg_count - 4;
     const uint64_t A = (uint64_t)K, V = (uint64_t)K + 2;
@@ -185,7 +251,7 @@ index 35e3a7c..9e40f98 100644
  
     uint32_t mask = signal_queue_mask;
     for (unsigned i = 0; i < nr_calls; i++)
-@@ -2814,8 +2902,8 @@ pan_kmod_kbase_csf_submit(struct pan_kmod_kbase_csf_group *g,
+@@ -2814,8 +2913,8 @@ pan_kmod_kbase_csf_submit(struct pan_kmod_kbase_csf_group *g,
           return 0;
        kbase_csf_emit(r, cs_ins(CS_OP_MOVE32, V << 48));
        kbase_csf_emit(r, cs_ins(CS_OP_FLUSH_CACHE2,
