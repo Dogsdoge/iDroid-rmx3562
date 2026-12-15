@@ -80,7 +80,10 @@ public final class HomeActivity extends Activity {
         actionsLp.topMargin = ui.dp(8);
         center.addView(actions, actionsLp);
 
-        TextView version = ui.label(content, getString(R.string.home_version, version()), 12, ui.textSecondary);
+        TextView version = new TextView(this);
+        version.setText(getString(R.string.home_version, version()));
+        version.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);
+        version.setTextColor(ui.textSecondary);
         version.setAlpha(0.6f);
         FrameLayout.LayoutParams versionLp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
