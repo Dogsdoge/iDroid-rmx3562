@@ -1201,21 +1201,35 @@ class Host {
     static std::atomic<uint32_t> refused{0};
     uint32_t n = ++refused;
     if (n > 64) return;
-    std::string name;
+    std::string name, colors;
     if (type == RGFX_CMD_RENDER_PIPELINE_CREATE && size >= sizeof(RgfxRenderPipelineCreate)) {
       RgfxRenderPipelineCreate m;
       memcpy(&m, message, sizeof m);
       if (m.fragment_name_offset <= size && m.fragment_name_len <= size - m.fragment_name_offset)
         name.assign(reinterpret_cast<const char*>(message) + m.fragment_name_offset, m.fragment_name_len);
+      for (uint32_t i = 0; i < m.color_attachment_count && i < 8; ++i) {
+        const RgfxColorAttachmentDesc& c = m.colors[i];
+        if (!c.pixel_format) continue;
+        char one[192];
+        snprintf(one, sizeof one,
+                 "%s%u: fmt %u blend %u rgb %u,%u,op %u alpha %u,%u,op %u mask 0x%x",
+                 colors.empty() ? " [" : "; ", i, c.pixel_format, c.blending_enabled,
+                 c.source_rgb_blend_factor, c.destination_rgb_blend_factor, c.rgb_blend_operation,
+                 c.source_alpha_blend_factor, c.destination_alpha_blend_factor,
+                 c.alpha_blend_operation, c.write_mask);
+        colors += one;
+      }
+      if (!colors.empty()) colors += "]";
     } else if (type == RGFX_CMD_COMPUTE_PIPELINE_CREATE && size >= sizeof(RgfxComputePipelineCreate)) {
       RgfxComputePipelineCreate m;
       memcpy(&m, message, sizeof m);
       if (m.name_offset <= size && m.name_len <= size - m.name_offset)
         name.assign(reinterpret_cast<const char*>(message) + m.name_offset, m.name_len);
     }
-    say("pipeline refused: client %s, %s pipeline %s: status %u%s", client.c_str(),
+    say("pipeline refused: client %s, %s pipeline %s: status %u%s%s", client.c_str(),
         type == RGFX_CMD_RENDER_PIPELINE_CREATE ? "render" : type == RGFX_CMD_COMPUTE_PIPELINE_CREATE ? "compute" : "other",
-        name.empty() ? "(unnamed)" : name.c_str(), status, n == 64 ? " (no more of these this run)" : "");
+        name.empty() ? "(unnamed)" : name.c_str(), status, colors.c_str(),
+        n == 64 ? " (no more of these this run)" : "");
   }
 
   static uint32_t status_of(const std::vector<uint8_t>& reply) {
