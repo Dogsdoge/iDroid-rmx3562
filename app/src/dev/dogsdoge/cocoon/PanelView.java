@@ -895,8 +895,8 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         synchronized (lock) {
             long now = SystemClock.uptimeMillis();
             boolean up = up(now);
-            moving = (surfaceReady || externalHolder != null) && (splashStart == 0 ? !up
-                    : splashFade != 0 || up);
+            moving = (surfaceReady || externalHolder != null) && !failed
+                    && (splashStart != 0 || !up);
         }
         if (moving && !ticking) {
             ticking = true;
@@ -945,20 +945,36 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         return splashFade == 0 ? 0 : Math.min(1, (float) (now - splashFade) / SPLASH_FADE_MS);
     }
 
-    /** A static boot screen: the name, the boot's word, and nothing moving. */
+    /** The boot screen: a moving ring while iOS comes up, then its word and detail if any. */
     private void drawSplash(Canvas c) {
         c.drawColor(Color.BLACK);
+        float cx = screen.centerX();
+        float cy = screen.centerY();
+        boolean hasWords = !status.isEmpty() || !statusDetail.isEmpty();
+        if (hasWords) cy -= screen.width() * 0.05f;
+        float radius = screen.width() * 0.055f;
+        float stroke = Math.max(2f, screen.width() * 0.011f);
+        Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
+        ring.setStyle(Paint.Style.STROKE);
+        ring.setStrokeWidth(stroke);
+        ring.setStrokeCap(Paint.Cap.ROUND);
+        ring.setColor(0x22FFFFFF);
+        c.drawCircle(cx, cy, radius, ring);
+        ring.setColor(0xFF8AB4F8);
+        RectF bounds = new RectF(cx - radius, cy - radius, cx + radius, cy + radius);
+        float turn = (SystemClock.uptimeMillis() % 1200L) / 1200f * 360f;
+        c.drawArc(bounds, turn, 108f, false, ring);
+        float y = cy + radius + screen.width() * 0.075f;
         textPaint.setAlpha(255);
         textPaint.setTextAlign(Paint.Align.CENTER);
-        textPaint.setColor(0xFFE9E9EC);
-        textPaint.setTextSize(screen.width() * 0.085f);
-        c.drawText("Cocoon", screen.centerX(), screen.centerY() - screen.width() * 0.03f, textPaint);
         if (!status.isEmpty()) {
-            textPaint.setColor(0xFF8C8C92);
+            textPaint.setColor(0xFFE9E9EC);
             textPaint.setTextSize(screen.width() * 0.04f);
-            c.drawText(status, screen.centerX(), screen.centerY() + screen.width() * 0.06f, textPaint);
+            c.drawText(status, cx, y, textPaint);
+            y += screen.width() * 0.055f;
         }
         if (!statusDetail.isEmpty()) {
+            textPaint.setColor(0xFF8C8C92);
             textPaint.setTextSize(screen.width() * 0.03f);
             float room = screen.width() * 0.92f;
             String said = statusDetail;
@@ -971,7 +987,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                     .setEllipsize(android.text.TextUtils.TruncateAt.END)
                     .build();
             c.save();
-            c.translate(screen.centerX() - room / 2, screen.centerY() + screen.width() * 0.12f);
+            c.translate(cx - room / 2, y);
             detail.draw(c);
             c.restore();
         }

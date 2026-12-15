@@ -86,12 +86,18 @@ public final class ConsoleActivity extends Activity {
         ui.noteRow(s, getString(R.string.console_device), Device.current(this).name, ui.textSecondary);
         ui.noteRow(s, getString(R.string.interfaces_version, HostInterfaces.VERSION), null, ui.textSecondary);
 
-        LinearLayout g = ui.card(body, getString(R.string.interfaces_group));
+        boolean anyInterface = false;
         for (HostInterfaces.Entry e : HostInterfaces.entries()) {
-            int status = HostInterfaces.status(this, e);
-            int color = status == R.string.interface_available ? ui.ok
-                    : status == R.string.interface_planned ? ui.textSecondary : ui.warn;
-            ui.noteRow(g, getString(e.label), getString(status), color);
+            if (HostInterfaces.status(this, e) != R.string.interface_planned) anyInterface = true;
+        }
+        if (anyInterface) {
+            LinearLayout g = ui.card(body, getString(R.string.interfaces_group));
+            for (HostInterfaces.Entry e : HostInterfaces.entries()) {
+                int status = HostInterfaces.status(this, e);
+                if (status == R.string.interface_planned) continue;
+                int color = status == R.string.interface_available ? ui.ok : ui.warn;
+                ui.noteRow(g, getString(e.label), getString(status), color);
+            }
         }
 
         LinearLayout k = ui.card(body, getString(R.string.console_log_kernel));

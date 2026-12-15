@@ -10,20 +10,19 @@ import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 /**
  * The launcher: a home screen that never boots iOS and never forces the firmware download.
- * Installing the firmware, starting the system, the console and the settings are separate
- * choices. The first run is a status line, not a wall. Google-native: a large title, one
- * filled action, a section of icon rows and the Material navigation bar.
+ * A quiet page with the state, one filled action and a few plain text choices above the
+ * Material navigation bar.
  */
 public final class HomeActivity extends Activity {
     private Ui ui;
     private TextView status;
-    private Button start, stop;
+    private Button start, stop, firmwareButton;
     private boolean firmware, running, setup;
 
     @Override
@@ -39,43 +38,58 @@ public final class HomeActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(ui.bg);
         root.setFitsSystemWindows(true);
-        int pad = ui.dp(20);
+        int pad = ui.dp(24);
 
-        LinearLayout head = new LinearLayout(this);
-        head.setOrientation(LinearLayout.VERTICAL);
-        head.setPadding(pad, ui.dp(24), pad, 0);
-        TextView title = ui.label(head, "Cocoon", 30, ui.textPrimary);
-        title.setTypeface(Ui.medium());
-        status = ui.label(head, "", 14, ui.textSecondary);
-        status.setPadding(0, ui.dp(4), 0, ui.dp(18));
+        FrameLayout content = new FrameLayout(this);
+        root.addView(content, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+
+        LinearLayout center = new LinearLayout(this);
+        center.setOrientation(LinearLayout.VERTICAL);
+        center.setGravity(Gravity.CENTER_HORIZONTAL);
+        center.setPadding(pad, 0, pad, 0);
+        content.addView(center, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+
+        status = ui.label(center, "", 15, ui.textSecondary);
+        status.setGravity(Gravity.CENTER);
+
+        start = new Button(this);
+        start.setText(R.string.home_start);
+        start.setOnClickListener(v -> primary());
+        ui.primary(start);
+        LinearLayout.LayoutParams startLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        startLp.topMargin = ui.dp(28);
+        center.addView(start, startLp);
 
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setGravity(Gravity.CENTER_VERTICAL);
-        start = ui.button(actions, getString(R.string.home_start), v -> primary());
-        ui.primary(start);
+        actions.setGravity(Gravity.CENTER);
         stop = ui.button(actions, getString(R.string.home_stop), v -> stop());
         ui.flat(stop);
         stop.setVisibility(View.GONE);
-        head.addView(actions);
-        root.addView(head);
+        firmwareButton = ui.button(actions, getString(R.string.home_firmware),
+                v -> startActivity(new Intent(this, SetupActivity.class)));
+        ui.flat(firmwareButton);
+        firmwareButton.setVisibility(View.GONE);
+        Button install = ui.button(actions, getString(R.string.home_install), v -> InstallActivity.pick(this));
+        ui.flat(install);
+        LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        actionsLp.topMargin = ui.dp(8);
+        center.addView(actions, actionsLp);
 
-        LinearLayout body = new LinearLayout(this);
-        body.setOrientation(LinearLayout.VERTICAL);
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(body);
-        root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
-        setContentView(root);
-
-        LinearLayout menu = ui.card(body, getString(R.string.home_menu));
-        ui.row(menu, getString(R.string.home_firmware), getString(R.string.home_firmware_detail),
-                R.drawable.ic_download, v -> startActivity(new Intent(this, SetupActivity.class)));
-        ui.row(menu, getString(R.string.home_install), getString(R.string.home_install_detail),
-                R.drawable.ic_apk, v -> InstallActivity.pick(this));
-        TextView version = ui.label(body, getString(R.string.home_version, version()), 12, ui.textSecondary);
-        version.setPadding(ui.dp(16), ui.dp(20), 0, ui.dp(24));
+        TextView version = ui.label(content, getString(R.string.home_version, version()), 12, ui.textSecondary);
+        version.setAlpha(0.6f);
+        FrameLayout.LayoutParams versionLp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        versionLp.bottomMargin = ui.dp(16);
+        content.addView(version, versionLp);
 
         root.addView(ui.navBar(this, Ui.NAV_HOME));
+        setContentView(root);
         refresh();
     }
 
@@ -130,6 +144,7 @@ public final class HomeActivity extends Activity {
                     start.setText(R.string.home_start);
                 }
                 stop.setVisibility(run ? View.VISIBLE : View.GONE);
+                firmwareButton.setVisibility(fw ? View.VISIBLE : View.GONE);
             });
         }, "home-status").start();
     }
