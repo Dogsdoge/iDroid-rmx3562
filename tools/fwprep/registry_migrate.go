@@ -213,14 +213,22 @@ func addBacklightControl(v value, next *ids) {
 		return
 	}
 	if name, _ := node.get("name"); name == vStr("backlight") {
-		for _, child := range children {
+		props, _ := node.get("props")
+		d, _ := props.(vDict)
+		for i, child := range children {
 			service, _, _ := registryNodes(child)
 			if class, _ := service.get("class"); class == vStr("AppleARMBacklight") {
+				if d != nil {
+					idv, _ := service.get("id")
+					id, _ := idv.(vNum)
+					rebuilt := backlightService(&regNode{props: d}, &ids{uint64(id)})
+					rebuilt.id = uint64(id)
+					children[i] = nodeValue(rebuilt)
+				}
 				return
 			}
 		}
-		props, _ := node.get("props")
-		if d, ok := props.(vDict); ok {
+		if d != nil {
 			service := backlightService(&regNode{props: d}, next)
 			node.set("children", append(children, nodeValue(service)))
 		}

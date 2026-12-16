@@ -348,8 +348,11 @@ func TestBacklightControl(t *testing.T) {
 		}
 	}
 	cal, _ := d.props.get("backlight-calibration-parameters")
-	if v, _ := cal.(vDict).get("lMaxPanel"); v != vNum(500<<16) {
-		t.Errorf("lMaxPanel = %v, want 500 nits in 16.16", v)
+	for k, want := range map[string]uint64{"lMaxPanel": 500 << 16, "current-for-max-backlight": 500 << 16,
+		"current-for-mid-backlight": 140 << 16, "hardware-max-current-limit": 500 << 16} {
+		if v, _ := cal.(vDict).get(k); v != vNum(want) {
+			t.Errorf("%s = %v, want %d in 16.16", k, v, want)
+		}
 	}
 }
 
