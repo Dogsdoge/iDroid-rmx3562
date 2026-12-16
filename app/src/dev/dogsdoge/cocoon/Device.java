@@ -36,7 +36,9 @@ enum Device {
                     + "iPhone10,3,iPhone10,6_16.7.16_20H392_Restore.ipsw",
             6171035648L,
             new String[] {"Firmware/all_flash/DeviceTree.d22ap.im4p", "087-86593-047.dmg", "087-86698-044.dmg"},
-            new long[] {33719L, 2743074816L, 4730814044L},
+            // Sizes in the IPSW archive: the device tree and the cryptex are deflated, the
+            // System image is stored.
+            new long[] {33720L, 1097727251L, 4730814044L},
             new long[] {8_200_000_000L, 4_700_000_000L, 1_200_000_000L, 10_000_000L, 300_000_000L},
             24_000_000_000L, 1125f / 2436f, 1125),
     /** Apple Watch Series 9, 41 mm. Its firmware has no OS cryptex: the shared cache is on the System volume. */
