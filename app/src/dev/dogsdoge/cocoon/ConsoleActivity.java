@@ -42,7 +42,6 @@ public final class ConsoleActivity extends Activity {
         TextView refresh = ui.label(bar, getString(R.string.console_refresh), 15, ui.accent);
         refresh.setPadding(ui.dp(12), ui.dp(8), ui.dp(4), ui.dp(8));
         refresh.setOnClickListener(v -> refresh());
-        bar.addView(refresh);
         root.addView(bar);
 
         state = ui.label(root, "", 13, ui.textSecondary);
