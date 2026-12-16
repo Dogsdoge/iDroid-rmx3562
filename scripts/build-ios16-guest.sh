@@ -30,6 +30,8 @@ COMPAT=$B/compat-arm64
 rm -rf "$SRC" "$OBJ" "$COMPAT" "$B/reims-graphics.bundle"
 mkdir -p "$SRC" "$OBJ" "$COMPAT/IOGPU.framework"
 cp -R "$RVG/guest/bundle/." "$SRC/"
+mkdir -p "$B/kext"
+cp -R "$RVG/guest/kext/." "$B/kext/"
 python3 gpu/bundle/no-rog.py "$SRC/src/RgfxMetalDevice.mm"
 python3 gpu/bundle/no-rog-air.py "$SRC/src/RgfxAirArguments.cpp"
 sed 's/arm64e-ios/arm64-ios, arm64e-ios/g' gpu/bundle/compat/IOGPU.framework/IOGPU.tbd \
