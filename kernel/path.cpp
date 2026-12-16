@@ -170,6 +170,7 @@ void clear_shm() {
   closedir(d);
 }
 const char* cwd() { return t_cwd.empty() ? g_cwd : t_cwd.c_str(); }
+const char* process_cwd() { return g_cwd; }
 
 int chdir(const char* guest, bool thread) {
   char host[kMax], resolved[kMax];

@@ -1,19 +1,12 @@
-// Modified for the Cocoon fork (RMX3562), 2026-12-14.
+// Modified for the Cocoon fork (RMX3562), 2026-12-16.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 package dev.dogsdoge.cocoon;
 
 import android.app.Activity;
-import android.app.ActivityManager;
 import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
-import android.os.BatteryManager;
-import android.os.Build;
-import android.os.PowerManager;
-import android.os.StatFs;
-import android.os.SystemClock;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -29,12 +22,10 @@ import java.util.zip.ZipOutputStream;
 
 /**
  * The logs, for a problem's report: one ZIP archive, shared with what the user picks (the
- * settings' and the debug page's "collect"), through LogProvider. In it: this device and app
- * (SettingsActivity.device, meta), what files/ holds, this app's own log and its host crashes,
- * ikernel's log and those of the GPU's host and the firmware's preparation, the debugging
- * files beside them, iOS's crash reports, and — with the debug page's root switch on and su
- * granted — logcat, dmesg, getprop, dumpsys and ps, which only root may read. A log is its
- * last LOG_TAIL bytes: ikernel's grows for as long as iOS runs.
+ * settings' "share the logs", SettingsActivity), through LogProvider. In it: this device and
+ * app (SettingsActivity.device), what files/ holds, ikernel's log and those of the GPU's host
+ * and the firmware's preparation, the debugging files beside them, this app's logcat and iOS's
+ * crash reports. A log is its last LOG_TAIL bytes: ikernel's grows for as long as iOS runs.
  */
 final class LogShare {
     private static final long LOG_TAIL = 16L << 20, LOGCAT_TAIL = 4L << 20, CRASH_TAIL = 1L << 20;
@@ -49,43 +40,88 @@ final class LogShare {
 
     /** Writes the archive (on a thread of the caller's: it reads megabytes) and returns it. */
     static File collect(Context c) throws IOException {
-        File dir = LogProvider.dir(c);
-        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("no " + dir);
-        File[] old = dir.listFiles();
-        if (old != null) for (File f : old) f.delete();  // an archive is shared once
-
-        String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date());
-        File zip = new File(dir, "cocoon-logs-" + stamp + ".zip");
-        File home = Kernel.home(c);
-        boolean root = DebugLog.rootDiag(c) && Boolean.TRUE.equals(DebugLog.root(c));
-        try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(zip))) {
-            text(out, "meta.txt", meta(c));
+        return archive(LogProvider.dir(c), out -> {
+            File home = Kernel.home(c);
             text(out, "device.txt", "Collected " + new Date() + "\n\n" + SettingsActivity.device(c)
                     + "- Saved IPv4 default route: " + NetworkSummary.ipv4(new File(home, "network-v4"))
                     + "\n\n" + listing(home));
             for (String name : LOGS) tail(out, name, new File(home, name), LOG_TAIL);
             for (String name : SETTINGS) tail(out, name, new File(home, name), LOG_TAIL);
-            tail(out, "app.log", DebugLog.appLog(c), 4L << 20);
-            tail(out, "logs/app.log.1", new File(DebugLog.dir(c), "app.log.1"), 4L << 20);
-            hostCrashes(out, c);
-            guestCrashes(out, home);
-            if (root) command(out, "logcat.txt", "logcat -d -v threadtime", 8 << 20, true);
-            else logcat(out);
-            command(out, "props.txt", "getprop", 1 << 20, root);
-            command(out, "proc.txt",
-                    "cat /proc/meminfo /proc/loadavg /proc/pressure/cpu /proc/pressure/io /proc/pressure/memory",
-                    1 << 20, false);
-            if (root) {
-                command(out, "dmesg.txt", "dmesg", 4 << 20, true);
-                command(out, "dumpsys-meminfo.txt", "dumpsys meminfo " + c.getPackageName(), 1 << 20, true);
-                command(out, "dumpsys-package.txt", "dumpsys package " + c.getPackageName(), 1 << 20, true);
-                command(out, "dumpsys-activity.txt", "dumpsys activity activities", 1 << 20, true);
-                command(out, "dumpsys-window.txt", "dumpsys window windows", 1 << 20, true);
-                command(out, "dumpsys-battery.txt", "dumpsys battery", 1 << 20, true);
-                command(out, "threads.txt", "ps -AT", 1 << 20, true);
-            }
+            tail(out, PREVIOUS, new File(home, PREVIOUS), PREVIOUS_BYTES);
+            logcat(out);
             for (String d : CRASH_DIRS) crashReports(out, new File(home, d));
+        });
+    }
+
+    // A small, editable alternative to an archive. No logcat, crash reports or file listing.
+    static String excerpt(Context c) {
+        File home = Kernel.home(c);
+        StringBuilder text = new StringBuilder(SettingsActivity.device(c));
+        appendExcerpt(text, new File(home, "gpu-probe.log"), 8192);
+        appendExcerpt(text, new File(home, "ikernel.log"), 24576);
+        return text.toString();
+    }
+
+    // At most 100 lines per file. Read one extra byte to recognize an exact line boundary.
+    static void appendExcerpt(StringBuilder text, File file, int limit) {
+        if (!file.isFile()) return;
+        try (RandomAccessFile r = new RandomAccessFile(file, "r")) {
+            long end = r.length(), start = Math.max(0, end - limit - 1);
+            byte[] buf = new byte[(int) (end - start)];
+            r.seek(start);
+            r.readFully(buf);
+            int first = buf.length;
+            int lines = 0;
+            while (first > 0) {
+                if (buf[--first] == '\n' && first < buf.length - 1 && ++lines == 100) {
+                    first++;
+                    break;
+                }
+            }
+            if (first == 0 && buf.length > limit) {
+                while (first < buf.length && buf[first++] != '\n') {}
+            }
+            if (first < buf.length) {
+                text.append("\n--- ").append(file.getName()).append(" ---\n")
+                        .append(new String(buf, first, buf.length - first, java.nio.charset.StandardCharsets.UTF_8));
+            }
+        } catch (IOException ignored) {
+            // A missing or truncated log does not prevent sharing the other one.
         }
+    }
+
+    interface Contents {
+        void write(ZipOutputStream out) throws IOException;
+    }
+
+    private static File lastArchive;  // break ties on filesystems with coarse modification times
+
+    // A recipient may still be opening the previous URI. Serialize collectors across
+    // activity recreations, never reuse a name and rotate only after a successful close.
+    static synchronized File archive(File dir, Contents contents) throws IOException {
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("no " + dir);
+        String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date());
+        File zip = File.createTempFile("idroid-logs-" + stamp + "-", ".zip", dir);
+        try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(zip))) {
+            contents.write(out);
+        } catch (IOException | RuntimeException e) {
+            zip.delete();
+            throw e;
+        }
+        File previous = null;
+        File[] files = dir.listFiles();
+        if (files != null) for (File f : files) {
+            String name = f.getName();
+            if (f.equals(zip) || !name.startsWith("idroid-logs-") || !name.endsWith(".zip")) continue;
+            if (previous == null || f.equals(lastArchive)
+                    || (!previous.equals(lastArchive) && f.lastModified() > previous.lastModified())) {
+                if (previous != null) previous.delete();
+                previous = f;
+            } else {
+                f.delete();
+            }
+        }
+        lastArchive = zip;
         return zip;
     }
 
@@ -109,100 +145,6 @@ final class LogShare {
         chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS,
                 new android.content.ComponentName[] {new android.content.ComponentName(a, InstallActivity.class)});
         a.startActivity(chooser);
-    }
-
-    // ---- what the archive says about the phone and the app before the logs ----
-
-    private static String meta(Context c) {
-        StringBuilder m = new StringBuilder();
-        m.append("Cocoon ").append(DebugLog.version(c)).append(" (").append(c.getPackageName()).append(")\n");
-        m.append("Collected ").append(new Date()).append("\n\n");
-        m.append("device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
-                .append(" (").append(Build.DEVICE).append(")\n");
-        m.append("android: ").append(Build.VERSION.RELEASE).append(" / API ").append(Build.VERSION.SDK_INT).append('\n');
-        m.append("build: ").append(Build.FINGERPRINT).append('\n');
-        m.append("kernel: ").append(System.getProperty("os.version")).append('\n');
-        Device d = Device.current(c);
-        m.append("profile: ").append(d.name).append(" / ").append(d.system).append(' ').append(d.version)
-                .append(" (").append(d.build).append(")\n");
-        ActivityManager.MemoryInfo ram = new ActivityManager.MemoryInfo();
-        ((ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE)).getMemoryInfo(ram);
-        m.append("ram: ").append(ram.availMem >> 20).append(" MB free of ").append(ram.totalMem >> 20).append(" MB\n");
-        StatFs fs = new StatFs(Kernel.home(c).getPath());
-        m.append("storage: ").append(fs.getAvailableBytes() >> 20).append(" MB free of ")
-                .append(fs.getTotalBytes() >> 20).append(" MB\n");
-        Intent battery = null;
-        try {
-            battery = c.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-        } catch (RuntimeException e) {
-            m.append("battery: unavailable (").append(e).append(")\n");
-        }
-        if (battery != null) {
-            m.append("battery: ").append(battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)).append('/')
-                    .append(battery.getIntExtra(BatteryManager.EXTRA_SCALE, -1))
-                    .append(" status=").append(battery.getIntExtra(BatteryManager.EXTRA_STATUS, -1))
-                    .append(" temp=").append(battery.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1)).append('\n');
-        }
-        if (Build.VERSION.SDK_INT >= 29) {
-            PowerManager power = c.getSystemService(PowerManager.class);
-            if (power != null) m.append("thermal: ").append(power.getCurrentThermalStatus()).append('\n');
-        }
-        m.append("phantom: ").append(Setup.phantom(c)).append('\n');
-        m.append("setup needed: ").append(Setup.needed(c)).append('\n');
-        m.append("firmware: ").append(Kernel.hasFirmware(c)).append(" running: ").append(Kernel.running(c)).append('\n');
-        BootStats b = Kernel.stats;
-        if (b != null) synchronized (b) {
-            long now = SystemClock.elapsedRealtime();
-            m.append("boot: failed=").append(b.failed).append(" gpu=").append(b.gpu)
-                    .append(" ended=").append(b.ended())
-                    .append(" launched=").append(seconds(b.launched, b.start))
-                    .append(" connected=").append(seconds(b.connected, b.start))
-                    .append(" first=").append(seconds(b.first, b.start))
-                    .append(" ready=").append(seconds(b.ready, b.start))
-                    .append(" fps=").append(b.fps)
-                    .append(" sampled=").append(seconds(b.sampled, b.start))
-                    .append(" now=").append(seconds(now, b.start)).append('\n');
-        }
-        for (HostInterfaces.Entry e : HostInterfaces.entries())
-            m.append("interface ").append(c.getString(e.label)).append(": ")
-                    .append(c.getString(HostInterfaces.status(c, e))).append('\n');
-        m.append("debug: verbose=").append(DebugLog.verbose(c))
-                .append(" kernel=").append(DebugLog.kernel(c))
-                .append(" gpu=").append(DebugLog.gpu(c))
-                .append(" root=").append(DebugLog.rootDiag(c)).append('\n');
-        Boolean r = DebugLog.cachedRoot();
-        m.append("root: ").append(r == null ? "unchecked" : r ? "yes" : "no").append('\n');
-        return m.toString();
-    }
-
-    private static String seconds(long stamp, long base) {
-        return stamp < 0 ? "—" : String.format(Locale.ROOT, "%.1fs", Math.max(0, stamp - base) / 1000.0);
-    }
-
-    /** A command's output: as this app (getprop, /proc) or, when asked, through su. */
-    private static void command(ZipOutputStream out, String name, String command, int max, boolean root)
-            throws IOException {
-        String s = root ? DebugLog.rootRun(command, max) : DebugLog.appRun(command, max);
-        text(out, name, s == null ? "did not run: " + command + "\n" : s);
-    }
-
-    private static void hostCrashes(ZipOutputStream out, Context c) throws IOException {
-        File[] files = DebugLog.dir(c).listFiles((d, n) -> n.startsWith("crash-host-") && n.endsWith(".txt"));
-        if (files == null) return;
-        Arrays.sort(files, (x, y) -> Long.compare(y.lastModified(), x.lastModified()));
-        for (File f : files) tail(out, "logs/" + f.getName(), f, CRASH_TAIL);
-    }
-
-    private static void guestCrashes(ZipOutputStream out, File home) throws IOException {
-        StringBuilder s = new StringBuilder();
-        try {
-            for (AppCrashes.Entry e : AppCrashes.read(new File(home, "ikernel.log")))
-                s.append(e.extension ? "extension " : "app ").append(e.process).append(' ')
-                        .append(e.signal).append(" x").append(e.count).append('\n');
-        } catch (IOException e) {
-            s.append("cannot read ikernel.log: ").append(e).append('\n');
-        }
-        text(out, "guest-crashes.txt", s.length() == 0 ? "(none)\n" : s.toString());
     }
 
     /**
@@ -229,19 +171,67 @@ final class LogShare {
     }
 
     /** A file's last bytes, with a line that says what was left out. */
-    private static void tail(ZipOutputStream out, String name, File f, long max) throws IOException {
+    static void tail(ZipOutputStream out, String name, File f, long max) throws IOException {
         if (!f.isFile()) return;
         try (RandomAccessFile r = new RandomAccessFile(f, "r")) {
             long len = r.length(), from = Math.max(0, len - max);
             out.putNextEntry(new ZipEntry(name));
             if (from > 0) out.write(("[the first " + from + " of " + len + " bytes are left out]\n").getBytes("UTF-8"));
-            r.seek(from);
-            if (from > 0) while (r.getFilePointer() < len && r.read() != '\n') { }  // from a line's start
+            // A boot can truncate the file and a running guest can keep appending.
+            // Stop at EOF or the original end. Include the preceding byte in the scan
+            // so a line starting exactly at the limit is kept.
+            boolean skip = from > 0;
+            long start = skip ? from - 1 : from;
+            r.seek(start);
             byte[] buf = new byte[64 << 10];
-            for (int n; (n = r.read(buf)) > 0; ) out.write(buf, 0, n);
+            for (long left = len - start; left > 0; ) {
+                int n = r.read(buf, 0, (int) Math.min(buf.length, left));
+                if (n <= 0) break;
+                left -= n;
+                int i = 0;
+                while (skip && i < n) skip = buf[i++] != '\n';
+                if (i < n) out.write(buf, i, n - i);
+            }
             out.closeEntry();
         } catch (IOException e) {
             out.closeEntry();  // (one unreadable file does not spoil the rest)
+        }
+    }
+
+    private static final String PREVIOUS = "ikernel.previous.log";
+    private static final int PREVIOUS_BYTES = 64 * 1024;
+
+    // ProcessBuilder truncates ikernel.log even if the user only reopens the app to
+    // share a failure. Keep one bounded tail per device, never a growing log history.
+    static void beforeBoot(File home) {
+        File previous = new File(home, PREVIOUS);
+        File tmp = null;
+        try (RandomAccessFile in = new RandomAccessFile(new File(home, "ikernel.log"), "r")) {
+            long end = in.length();
+            long start = Math.max(0, end - PREVIOUS_BYTES);
+            in.seek(start == 0 ? 0 : start - 1);
+            int preceding = start == 0 ? '\n' : in.read();
+            byte[] data = new byte[(int) (end - start)];
+            in.readFully(data);
+            int offset = 0;
+            if (preceding != '\n') {
+                while (offset < data.length && data[offset++] != '\n') {}
+            }
+            if (offset == data.length) {
+                previous.delete();
+                return;
+            }
+            tmp = File.createTempFile("previous-boot-", ".tmp", home);
+            try (FileOutputStream out = new FileOutputStream(tmp)) {
+                out.write(data, offset, data.length - offset);
+            }
+            if (!tmp.renameTo(previous)) previous.delete();
+            else tmp = null;
+        } catch (IOException ignored) {
+            // First boot, or no space. Never mislabel an older boot or block startup.
+            previous.delete();
+        } finally {
+            if (tmp != null) tmp.delete();
         }
     }
 
