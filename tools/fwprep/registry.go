@@ -593,7 +593,9 @@ func backlightService(node *regNode, id *ids) *regNode {
 	}
 	most, mid, least := fixed("LmaxProduct"), fixed("LmidProduct"), fixed("LminProduct")
 	limit := fixed("gs-i-threshold")
-	if limit == 0 {
+	if limit != 0 {
+		limit <<= 16 // mA, as 16.16 fixed-point like the products
+	} else {
 		limit = most
 	}
 	level := func(min, max, v uint64) vDict {
