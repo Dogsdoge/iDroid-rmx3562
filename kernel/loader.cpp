@@ -56,6 +56,9 @@ struct WrMap {
 };
 
 char g_cache_dir[256];
+// The cache's main file name: arm64e on the phones, arm64 on an A11's iOS 16 root, whose
+// userland has no pointer authentication. Chosen from what the directory holds.
+char g_cache_name[64] = "dyld_shared_cache_arm64e";
 
 // The cache's executable mappings, and the regions next to them that hold PACGA stubs
 // (reserve_pacga_regions). Inherited across fork and kept across exec with the cache.
@@ -72,7 +75,7 @@ std::atomic_flag g_pacga_lock = ATOMIC_FLAG_INIT;
 // The cache's main file as the guest names it: in g_cache_dir, wherever that is.
 const char* cache_guest_path() {
   static char p[320];
-  snprintf(p, sizeof p, "%s/dyld_shared_cache_arm64e", g_cache_dir);
+  snprintf(p, sizeof p, "%s/%s", g_cache_dir, g_cache_name);
   return p;
 }
 char g_wr_files[kMaxWrFiles][path::kMax];
@@ -112,8 +115,8 @@ uint32_t be32(const uint8_t* p) { return (uint32_t(p[0]) << 24) | (uint32_t(p[1]
 uint64_t be64(const uint8_t* p) { return (uint64_t(be32(p)) << 32) | be32(p + 4); }
 
 bool is_cache_file(const char* name) {
-  static const char kPrefix[] = "dyld_shared_cache_arm64e";
-  if (strncmp(name, kPrefix, sizeof kPrefix - 1) != 0) return false;
+  const size_t n = strlen(g_cache_name);
+  if (strncmp(name, g_cache_name, n) != 0) return false;
   const char* dot = strrchr(name, '.');
   if (!dot) return true;
   return strcmp(dot, ".atlas") != 0 && strcmp(dot, ".symbols") != 0 &&
@@ -211,20 +214,26 @@ void make_dynamic_region(const char* guest_dir) {
     fatal("dynamic region: %s", strerror(errno));
   vm::mark(addr, len, true);
   auto* p = reinterpret_cast<uint8_t*>(addr);
-  memcpy(p, "dyld_data    v3", 16);
+  // dyld reads the dynamic data by a version of its own: dyld-1042 (iOS 16) knows v0, which
+  // is magic, fsId, fsObjId and nothing else; dyld-1378 (iOS 27) knows v3, which adds the two
+  // paths and the variant flags after the same two ids.
+  const bool v0 = identity::os_major() < 17;
+  memcpy(p, v0 ? "dyld_data    v0" : "dyld_data    v3", 16);
   uint32_t fsid[2] = {static_cast<uint32_t>(g_cache.dev), 0};
   uint32_t objid[2] = {static_cast<uint32_t>(g_cache.ino), static_cast<uint32_t>(g_cache.ino >> 32)};
   memcpy(p + 16, fsid, 8);
   memcpy(p + 24, objid, 8);
-  // The OS cryptex's path is empty where the cache is on the System volume (watchOS).
-  static const char kCryptex[] = "/System/Cryptexes/OS";
-  bool cryptex = strncmp(guest_dir, kCryptex, sizeof kCryptex - 1) == 0;
-  uint32_t cryptex_off = 80;
-  memcpy(p + 32, &cryptex_off, 4);
-  strcpy(reinterpret_cast<char*>(p + cryptex_off), cryptex ? kCryptex : "");
-  uint32_t cache_off = 256;
-  memcpy(p + 36, &cache_off, 4);
-  strcpy(reinterpret_cast<char*>(p + cache_off), cache_guest_path());
+  if (!v0) {
+    // The OS cryptex's path is empty where the cache is on the System volume (watchOS).
+    static const char kCryptex[] = "/System/Cryptexes/OS";
+    bool cryptex = strncmp(guest_dir, kCryptex, sizeof kCryptex - 1) == 0;
+    uint32_t cryptex_off = 80;
+    memcpy(p + 32, &cryptex_off, 4);
+    strcpy(reinterpret_cast<char*>(p + cryptex_off), cryptex ? kCryptex : "");
+    uint32_t cache_off = 256;
+    memcpy(p + 36, &cache_off, 4);
+    strcpy(reinterpret_cast<char*>(p + cache_off), cache_guest_path());
+  }
   mprotect(p, len, PROT_READ);
   register_file(g_cache.dev, g_cache.ino, cache_guest_path());
 }
@@ -698,10 +707,13 @@ const char* shared_cache_dir() {
   };
   static const char* found = nullptr;
   if (found) return found;
+  static const char* const kNames[] = {"dyld_shared_cache_arm64e", "dyld_shared_cache_arm64"};
   for (const char* d : kDirs) {
     char guest[path::kMax], host[path::kMax];
-    snprintf(guest, sizeof guest, "%s/dyld_shared_cache_arm64e", d);
-    if (path::resolve(guest, true, host) == 0 && access(host, R_OK) == 0) return found = d;
+    for (const char* n : kNames) {
+      snprintf(guest, sizeof guest, "%s/%s", d, n);
+      if (path::resolve(guest, true, host) == 0 && access(host, R_OK) == 0) return found = d;
+    }
   }
   return found = kDirs[0];
 }
@@ -720,12 +732,21 @@ void map_shared_cache(const char* guest_dir) {
   if (path::resolve(guest_dir, true, host) != 0) fatal("cache dir %s", guest_dir);
   DIR* d = opendir(host);
   if (!d) fatal("cache dir %s: %s", host, strerror(errno));
+  static const char* const kNames[] = {"dyld_shared_cache_arm64e", "dyld_shared_cache_arm64"};
+  for (const char* n : kNames) {
+    char p[path::kMax];
+    snprintf(p, sizeof p, "%s/%s", host, n);
+    if (access(p, R_OK) == 0) {
+      snprintf(g_cache_name, sizeof g_cache_name, "%s", n);
+      break;
+    }
+  }
   char main_path[path::kMax];
-  snprintf(main_path, sizeof main_path, "%s/dyld_shared_cache_arm64e", host);
+  snprintf(main_path, sizeof main_path, "%s/%s", host, g_cache_name);
   map_cache_file(main_path, true);
   if (!g_cache.base) fatal("no shared cache at %s", main_path);
   while (dirent* e = readdir(d)) {
-    if (!is_cache_file(e->d_name) || strcmp(e->d_name, "dyld_shared_cache_arm64e") == 0) continue;
+    if (!is_cache_file(e->d_name) || strcmp(e->d_name, g_cache_name) == 0) continue;
     char p[path::kMax];
     snprintf(p, sizeof p, "%s/%s", host, e->d_name);
     map_cache_file(p, false);
@@ -1146,7 +1167,13 @@ uint64_t build_stack(const Image& exe, const char* guest_path, int argc, const c
            (unsigned long long)g_cache.ino);
   snprintf(apple[napple++], 160, "executable_cdhash=%040llx", 0ull);
   snprintf(apple[napple++], 160, "executable_boothash=%040llx", 0ull);
-  snprintf(apple[napple++], 160, "arm64e_abi=os");
+  // dyld reads this as "this process is arm64e": on an arm64 root (iOS 16 on an A11) its
+  // pointer formats would be wrong, so only say it for an arm64e executable.
+  {
+    uint32_t subtype = 0;
+    memcpy(&subtype, reinterpret_cast<const void*>(exe.mh + 8), sizeof subtype);
+    if (subtype == 2) snprintf(apple[napple++], 160, "arm64e_abi=os");
+  }
   snprintf(apple[napple++], 160, "th_port=0x%x", main_thread_port);
   snprintf(apple[napple++], 160, "stack_guard=0x%llx", (unsigned long long)(rnd[1] & ~0xFFull));
   snprintf(apple[napple++], 160, "malloc_entropy=0x%llx,0x%llx", (unsigned long long)rnd[2],

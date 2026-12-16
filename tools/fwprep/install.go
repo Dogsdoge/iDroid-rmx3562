@@ -55,7 +55,7 @@ var firmwares = map[string]firmwareSet{
 	// iPhone X, iOS 16.7.16 (20H392): the System volume and the OS cryptex are plain APFS
 	// images (087-86698-044 / 087-86593-047.dmg), not AEA archives.
 	"iPhone10,3": {6171035648, "087-86698-044.dmg", 4730814044, "087-86593-047.dmg", 2743074816, "", 0, "DeviceTree.d22ap.im4p", 33719},
-	"Watch7,1":  {5578255034, "141-08453-168.dmg.aea", 5033164800, "", 0, "", 0, "DeviceTree.n207sap.im4p", 39613},
+	"Watch7,1":   {5578255034, "141-08453-168.dmg.aea", 5033164800, "", 0, "", 0, "DeviceTree.n207sap.im4p", 39613},
 	// MacBook Air (M1): macOS 27.2.1 (26B131).
 	macDevice: {25595954706, "141-12228-174.dmg.aea", 11274289152, "141-12293-176.dmg.aea", 2415919104, "141-12233-179.dmg", 54525952, "DeviceTree.j313ap.im4p", 43208},
 	// iPad mini (6th generation), Wi-Fi: iPadOS 27.2.1 (24B156), laid out as the phone's.
@@ -113,7 +113,7 @@ func installOptions(dest string, system bool, cacheDir string) extractOptions {
 		prefix := filepath.Join(dest, cacheDir) + "/"
 		host := HostOptions()
 		opts.afterWrite = func(path string) error {
-			if name, ok := strings.CutPrefix(path, prefix); ok && cacheFileName.MatchString(name) {
+			if name, ok := strings.CutPrefix(path, prefix); ok && isAnyCacheFileName(name) {
 				return prepareCacheFile(path, host, false)
 			}
 			return nil

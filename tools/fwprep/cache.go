@@ -10,6 +10,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"math/bits"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -305,6 +306,163 @@ func plainMappings(b []byte) ([]mapping, error) {
 		out = append(out, m)
 	}
 	return out, nil
+}
+
+// applySlideV2 is the same for a cache whose slide info is version 2 (iOS 16 and older):
+// the header is laid out alike, but a rebase word packs a 51-bit offset in bits 0-50 and
+// the next rebase's distance, in 8-byte units, in bits 51-61.
+// slideV2 is a version 2 slide table, wherever it sits: the six words, then the two tables
+// it points at, with a delta in the mask bits of each rebase word.
+type slideV2 struct {
+	pageSize, startsOff, startsCount, extrasOff, extrasCount uint64
+	deltaMask, valueAdd                                      uint64
+}
+
+func readSlideV2(s []byte) (slideV2, error) {
+	var v slideV2
+	if len(s) < 40 {
+		return v, fmt.Errorf("short slide info")
+	}
+	if version := le.Uint32(s); version != 2 {
+		return v, fmt.Errorf("slide info v%d not handled", version)
+	}
+	v.pageSize = uint64(le.Uint32(s[4:]))
+	v.startsOff = uint64(le.Uint32(s[8:]))
+	v.startsCount = uint64(le.Uint32(s[12:]))
+	v.extrasOff = uint64(le.Uint32(s[16:]))
+	v.extrasCount = uint64(le.Uint32(s[20:]))
+	v.deltaMask = le.Uint64(s[24:])
+	v.valueAdd = le.Uint64(s[32:])
+	if v.deltaMask == 0 {
+		return v, fmt.Errorf("slide info without a delta mask")
+	}
+	if v.startsOff+v.startsCount*2 > uint64(len(s)) || v.extrasOff+v.extrasCount*2 > uint64(len(s)) {
+		return v, fmt.Errorf("slide info page table out of range")
+	}
+	return v, nil
+}
+
+// applySlideV2 walks every chain of the table, asking locate where the cache-relative byte
+// offset is in b: one mapping's own space, or the whole cache for the one table an older
+// header keeps (slideInfoOffsetUnused).
+func applySlideV2(b, s []byte, locate func(rel uint64) (uint64, bool)) (int, error) {
+	v, err := readSlideV2(s)
+	if err != nil {
+		return 0, err
+	}
+	shift := uint(bits.TrailingZeros64(v.deltaMask)) - 2
+	valueMask := ^v.deltaMask
+	fixed := 0
+	rebase := func(page, off uint64) (uint64, error) {
+		at, ok := locate(page*v.pageSize + off)
+		if !ok || at > uint64(len(b)) || uint64(len(b))-at < 8 {
+			return 0, fmt.Errorf("rebase chain out of range (page %d, offset %#x)", page, off)
+		}
+		raw := le.Uint64(b[at:])
+		delta := (raw & v.deltaMask) >> shift
+		value := raw & valueMask
+		if value != 0 {
+			value += v.valueAdd
+			if (value&^(uint64(1)<<63))>>48 != 0 {
+				return 0, fmt.Errorf("rebase at %#x is not a user address (%#x, page %d, offset %#x)", at, value, page, off)
+			}
+		}
+		le.PutUint64(b[at:], value)
+		fixed++
+		return delta, nil
+	}
+	walk := func(page, off uint64) error {
+		for {
+			delta, err := rebase(page, off)
+			if err != nil {
+				return err
+			}
+			if delta == 0 {
+				return nil
+			}
+			off += delta
+		}
+	}
+	for page := uint64(0); page < v.startsCount; page++ {
+		start := le.Uint16(s[v.startsOff+page*2:])
+		if start == 0x4000 { // DYLD_CACHE_SLIDE_PAGE_ATTR_NO_REBASE
+			continue
+		}
+		if start&0x8000 == 0 {
+			if err := walk(page, uint64(start)*4); err != nil {
+				return fixed, err
+			}
+			continue
+		}
+		if v.extrasCount == 0 {
+			return fixed, fmt.Errorf("page %d starts in page_extras but the table is empty", page)
+		}
+		for idx := uint64(start & 0x3FFF); idx < v.extrasCount; idx++ {
+			extra := le.Uint16(s[v.extrasOff+idx*2:])
+			if err := walk(page, uint64(extra&0x3FFF)*4); err != nil {
+				return fixed, err
+			}
+			if extra&0x8000 != 0 {
+				break
+			}
+		}
+	}
+	return fixed, nil
+}
+
+// applySlideV2Mapping applies a mapping's own table (dyld 4 and later: mappingWithSlide).
+func applySlideV2Mapping(b []byte, m mapping) (int, error) {
+	return applySlideV2(b, b[m.sfoff:], func(rel uint64) (uint64, bool) {
+		if rel >= m.size || m.foff+rel >= uint64(len(b)) {
+			return 0, false
+		}
+		return m.foff + rel, true
+	})
+}
+
+// cacheMappings is the header's older mapping table (mappingOffset at 0x10), 32 bytes each.
+func cacheMappings(b []byte) []mapping {
+	if len(b) < 0x18 {
+		return nil
+	}
+	off, n := uint64(le.Uint32(b[0x10:])), uint64(le.Uint32(b[0x14:]))
+	var out []mapping
+	for i := uint64(0); i < n; i++ {
+		at := off + i*32
+		if at+32 > uint64(len(b)) {
+			break
+		}
+		p := b[at:]
+		out = append(out, mapping{addr: le.Uint64(p), size: le.Uint64(p[8:]), foff: le.Uint64(p[16:]),
+			initp: le.Uint32(p[28:])})
+	}
+	return out
+}
+
+// applySlideV2Global applies the one table an older header keeps for the whole cache, in
+// slideInfoOffsetUnused/slideInfoSizeUnused (0x38/0x40): its page index counts from the
+// first mapping's address, and a location is in whichever mapping holds that address.
+func applySlideV2Global(b []byte, maps []mapping) (int, error) {
+	if len(b) < 0x48 {
+		return 0, nil
+	}
+	off, size := le.Uint64(b[0x38:]), le.Uint64(b[0x40:])
+	if off == 0 || size == 0 || off+size > uint64(len(b)) {
+		return 0, nil
+	}
+	base := uint64(0)
+	if len(maps) > 0 {
+		base = maps[0].addr
+	}
+	return applySlideV2(b, b[off:], func(rel uint64) (uint64, bool) {
+		addr := base + rel
+		for _, m := range maps {
+			if addr >= m.addr && addr < m.addr+m.size {
+				return m.foff + addr - m.addr, true
+			}
+		}
+		return 0, false
+	})
 }
 
 func applySlideV5(b []byte, m mapping) (int, error) {
@@ -677,16 +835,22 @@ var restoreForGPUByCache = map[string]bool{
 
 // selectCodePatches chooses the patches for the cache in dir, for the calls that follow.
 func selectCodePatches(dir string) {
-	activePatches = nil // those for the iPhone's cache alone only once it is known to be that
+	activePatches = nil
+	replaced.Lock()
+	replaced.uuid, replaced.words = "", map[uint64]uint32{}
+	replaced.Unlock()
+	base := cacheBase(dir)
+	if !strings.Contains(base, "arm64e") {
+		// An arm64 root's userland has no pointer authentication: the patches that make an
+		// arm64e cache run here have no site to change.
+		return
+	}
 	for _, p := range codePatches {
 		if !p.phone {
 			activePatches = append(activePatches, p)
 		}
 	}
-	replaced.Lock()
-	replaced.uuid, replaced.words = "", map[uint64]uint32{}
-	replaced.Unlock()
-	f, err := os.Open(filepath.Join(dir, "dyld_shared_cache_arm64e"))
+	f, err := os.Open(filepath.Join(dir, base))
 	if err != nil {
 		return
 	}
@@ -841,7 +1005,7 @@ const cpuAppsFile = "idroid-cpu-apps"
 // Also runs on an existing install from fwprep job. Only read the
 // subcaches the overlay uses, and never rebase or modify them.
 func saveCPUOverlay(dir string) error {
-	main := filepath.Join(dir, "dyld_shared_cache_arm64e")
+	main := filepath.Join(dir, cacheBase(dir))
 	f, err := os.Open(main)
 	if os.IsNotExist(err) {
 		return nil
@@ -1035,7 +1199,7 @@ func hostHWCap(bit uint64) bool {
 // An install can leave these out before unpacking. The standalone cache command
 // also accepts a directory that already contains them.
 func discardCacheFile(name string) bool {
-	if !strings.HasPrefix(name, "dyld_shared_cache_arm64e") {
+	if !strings.HasPrefix(name, "dyld_shared_cache_arm64") {
 		return false
 	}
 	switch filepath.Ext(name) {
@@ -1049,7 +1213,7 @@ func discardCacheFile(name string) bool {
 // use for (the symbols, the atlas).
 func prepareCache(dir string, o Options, progress func(done, total int)) error {
 	selectCodePatches(dir)
-	all, err := filepath.Glob(filepath.Join(dir, "dyld_shared_cache_arm64e*"))
+	all, err := filepath.Glob(filepath.Join(dir, cacheBase(dir)+"*"))
 	if err != nil {
 		return err
 	}
@@ -1111,11 +1275,21 @@ func prepareCacheFile(path string, o Options, patch bool) error {
 		if err != nil {
 			return err
 		}
+		if len(slide) == 0 {
+			// An older header (iOS 16) keeps one table for the whole cache.
+			if _, err := applySlideV2Global(b, cacheMappings(b)); err != nil {
+				return err
+			}
+		}
 		for _, m := range slide {
 			if m.sfsize == 0 {
 				continue
 			}
-			if _, err := applySlideV5(b, m); err != nil {
+			if m.sfoff+4 <= uint64(len(b)) && le.Uint32(b[m.sfoff:]) == 2 {
+				if _, err := applySlideV2Mapping(b, m); err != nil {
+					return err
+				}
+			} else if _, err := applySlideV5(b, m); err != nil {
 				return err
 			}
 		}
@@ -1174,12 +1348,13 @@ func mapFile(path string, fn func(b []byte) error) error {
 // patchCache makes the code patches alone, in a prepared cache: for a patch added since.
 func patchCache(dir string) error {
 	selectCodePatches(dir)
-	all, err := filepath.Glob(filepath.Join(dir, "dyld_shared_cache_arm64e*"))
+	base := cacheBase(dir)
+	all, err := filepath.Glob(filepath.Join(dir, base+"*"))
 	if err != nil {
 		return err
 	}
 	for _, p := range all {
-		if !cacheFileName.MatchString(filepath.Base(p)) {
+		if !isCacheFileName(filepath.Base(p), base) {
 			continue
 		}
 		if err := mapFile(p, func(b []byte) error {
@@ -1215,7 +1390,7 @@ func refreshCachePatches(root string) error {
 	for _, rel := range []string{"private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld",
 		"System/Library/Caches/com.apple.dyld"} {
 		d := filepath.Join(root, rel)
-		if _, err := os.Stat(filepath.Join(d, "dyld_shared_cache_arm64e")); err == nil {
+		if _, err := os.Stat(filepath.Join(d, cacheBase(d))); err == nil {
 			dir = d
 			break
 		}
@@ -1288,8 +1463,9 @@ func refreshSoftPacga(root string, cores func() []coreCode) error {
 	if err != nil {
 		return err
 	}
+	softBase := cacheBase(dir)
 	for _, p := range all {
-		if !cacheFileName.MatchString(filepath.Base(p)) {
+		if !isCacheFileName(filepath.Base(p), softBase) {
 			continue
 		}
 		if err := mapFile(p, func(b []byte) error {
@@ -1384,25 +1560,48 @@ func refreshMacCachePatches(root string) error {
 	return writeFileAtomic(stamp, []byte(macCachePatchVersion))
 }
 
-// cloneCache puts the firmware's cache files from src into dir, as clones where the file
-// system has them (APFS: only the blocks the preparation changes take space), for
-// prepareCache to prepare: the main file and its subcaches, not the symbols, the atlas or
-// what other tools leave beside them (ipsw's .a2s).
-var cacheFileName = regexp.MustCompile(`^dyld_shared_cache_arm64e(\.[0-9]+(\.dyld[a-z]+)?)?$`)
+// cacheBase is the cache's base name in dir: arm64e on the phones, arm64 for an A11's iOS 16
+// root, whose userland has no pointer authentication and so is not arm64e.
+func cacheBase(dir string) string {
+	for _, n := range []string{"dyld_shared_cache_arm64e", "dyld_shared_cache_arm64"} {
+		if _, err := os.Stat(filepath.Join(dir, n)); err == nil {
+			return n
+		}
+	}
+	return "dyld_shared_cache_arm64e"
+}
+
+var cacheSuffix = regexp.MustCompile(`^\.[0-9]+(\.dyld[a-z]+)?$`)
+
+// isCacheFileName says whether name is the cache itself or one of its subcaches, not the
+// symbols, the atlas or another tool's files.
+func isCacheFileName(name, base string) bool {
+	if !strings.HasPrefix(name, base) {
+		return false
+	}
+	rest := name[len(base):]
+	return rest == "" || cacheSuffix.MatchString(rest)
+}
+
+func isAnyCacheFileName(name string) bool {
+	return isCacheFileName(name, "dyld_shared_cache_arm64e") ||
+		isCacheFileName(name, "dyld_shared_cache_arm64")
+}
 
 func cloneCache(src, dir string) error {
-	all, err := filepath.Glob(filepath.Join(src, "dyld_shared_cache_arm64e*"))
+	base := cacheBase(src)
+	all, err := filepath.Glob(filepath.Join(src, base+"*"))
 	if err != nil {
 		return err
 	}
 	if len(all) == 0 {
-		return fmt.Errorf("no dyld_shared_cache_arm64e* in %s", src)
+		return fmt.Errorf("no %s* in %s", base, src)
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 	for _, p := range all {
-		if !cacheFileName.MatchString(filepath.Base(p)) {
+		if !isCacheFileName(filepath.Base(p), base) {
 			continue
 		}
 		to := filepath.Join(dir, filepath.Base(p))
