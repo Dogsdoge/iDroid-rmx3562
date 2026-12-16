@@ -54,8 +54,8 @@ jobs:
     env:
       ANDROID_HOME: ${{ github.workspace }}/android-sdk
       ANDROID_NDK: ${{ github.workspace }}/android-sdk/ndk/29.0.14206865
-      OFFICIAL_APK_URL: https://github.com/tiann/iDroid/releases/download/v0.7.1/iDroid-v0.7.1.apk
-      OFFICIAL_APK_SHA256: 3efc60c073416c7b2c94468dd976b61822ce7494e96ad98542eaa8526798588c
+      OFFICIAL_APK_URL: https://github.com/tiann/iDroid/releases/download/v0.9/iDroid-v0.9.apk
+      OFFICIAL_APK_SHA256: 49f8665ef99dd0d9f5d407e0a7d55725eb0d819b5b9f0d488eff7c5fd57e9a4b
       PANVK_URL: https://github.com/faux123/panvk-faux123-driver-ace/releases/download/v1.1.9/panvk_faux123_v1.1.9.adpkg.zip
       PANVK_SHA256: b611ea3217b28b8e965cd6ecfc622f0fef59f00c19ea1b417092e13c23038630
       PANVK_R10_URL: https://github.com/JimVulkan/mali-panvk/releases/download/v1.6.0/mali-panvk-27.0.0-devel-r10.zip
@@ -85,8 +85,8 @@ jobs:
           mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
-            "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865"
-          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+            "platforms;android-37.0" "build-tools;36.0.0" "ndk;29.0.14206865"
+          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
           test -d "$ANDROID_NDK"
 
       - name: Prebuilt parts from the base APK
@@ -123,17 +123,22 @@ jobs:
             unzip -q official.apk -d /tmp/official
           fi
 
-          mkdir -p build/camera build/guest-audio build/guest-installer build/guest-dns
+          mkdir -p build/camera build/guest-audio build/guest-installer build/guest-dns build/guest-location
           cp /tmp/official/assets/camera/ISP.mediacapture build/camera/
           cp -R /tmp/official/assets/audio/iDroidAudio.driver build/guest-audio/
           cp /tmp/official/assets/daemons/idroid-installd build/guest-installer/
+          cp /tmp/official/assets/daemons/idroid-map-snapshot.dylib build/guest-installer/
+          cp /tmp/official/assets/daemons/idroid-sensors.dylib build/guest-installer/
           cp /tmp/official/assets/daemons/idroid-dns build/guest-dns/
+          cp /tmp/official/assets/daemons/idroid-location build/guest-location/
+          mkdir -p build/guest-installer/share && cp -R /tmp/official/assets/share/Payload build/guest-installer/share/
 
           mkdir -p build/gpu/host/bin build/gpu/host/lib build/gpu/bundle build/gpu/driver
           cp /tmp/official/lib/arm64-v8a/libgpuhost.so build/gpu/host/bin/gpu-host
           cp /tmp/official/lib/arm64-v8a/libreims_vgpu.so build/gpu/host/lib/
           cp /tmp/official/lib/arm64-v8a/libreims_vgpu_compile.so build/gpu/host/bin/reims-vgpu-compile
           cp -R /tmp/official/assets/gpu/reims-graphics.bundle build/gpu/bundle/
+          cp -R /tmp/official/assets/gpu-watch/reims-graphics.bundle build/gpu/bundle-watch 2>/dev/null || true
 
           cp /tmp/official/lib/arm64-v8a/libidroid_vulkan.so build/gpu/driver/
           cp /tmp/official/lib/arm64-v8a/libmain_hook.so /tmp/official/lib/arm64-v8a/libhook_impl.so \
@@ -142,7 +147,7 @@ jobs:
           cp /tmp/official/lib/arm64-v8a/libvulkan_freedreno.so build/gpu/driver/
           cp /tmp/official/assets/NOTICES.txt build/gpu/driver/LICENSES.txt
 
-          ls -l build/camera build/guest-audio build/guest-installer build/guest-dns \
+          ls -l build/camera build/guest-audio build/guest-installer build/guest-dns build/guest-location \
                 build/gpu/host/bin build/gpu/host/lib build/gpu/bundle build/gpu/driver
 
       # Opt-in: Mali-G610's vendor Vulkan is below metal2vulkan's floor; PanVK on
@@ -244,7 +249,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: work/src
-          key: gpu-host-src-${{ hashFiles('gpu/sources.lock', 'gpu/patches/**') }}-nightly-2026-11-03
+          key: gpu-host-src-${{ hashFiles('gpu/sources.lock', 'gpu/patches/**') }}-rust-toolchain-1
 
       - name: GPU host and library from source
         if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.gpu_host == 'true' }}
@@ -257,11 +262,10 @@ jobs:
           fi
           . "$HOME/.cargo/env"
           export PATH="$HOME/.cargo/bin:$PATH"
-          rustup toolchain install nightly-2026-11-03 --profile minimal
-          rustup target add aarch64-linux-android --toolchain nightly-2026-11-03
           if [ "${{ steps.gpu-src-cache.outputs.cache-hit }}" != "true" ]; then
             scripts/gpu-sources.sh reims-vgpu metal2vulkan libadrenotools
           fi
+          (cd work/src/reims-vgpu && rustup toolchain install && rustup target add aarch64-linux-android)
           scripts/build-gpu.sh lib host
           ls -l build/gpu/dist/lib build/gpu/dist/bin build/gpu/host/bin build/gpu/host/lib
 
