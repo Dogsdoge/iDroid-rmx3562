@@ -1349,6 +1349,9 @@ func mapFile(path string, fn func(b []byte) error) error {
 func patchCache(dir string) error {
 	selectCodePatches(dir)
 	base := cacheBase(dir)
+	if !strings.Contains(base, "arm64e") {
+		return nil // an arm64 root has no arm64e code patches to make
+	}
 	all, err := filepath.Glob(filepath.Join(dir, base+"*"))
 	if err != nil {
 		return err
