@@ -6,26 +6,23 @@ Subject: [PATCH] Runtime: build a raster order group function without an
 
 A device without the fragment-shader interlock (Mali through PanVK) had the
 translator refuse any fragment function naming a raster order group:
-Unsupported{RasterOrderGroups, AnyOf[[FragmentShaderPixelInterlock]]}. iOS 16's
-window server (QuartzCore's inplace_copy_lph) names one, so backboardd aborted
+Unsupported{RasterOrderGroups, AnyOf[[FragmentShaderPixelInterlock]]}. iOS 16\x27s
+window server (QuartzCore\x27s inplace_copy_lph) names one, so backboardd aborted
 with "Metal failed to build render pipeline" on every start.
 
 Build the function without an interlock instead, unordered between the
-fragments that cover one pixel: a degrade, not Metal's answer, as the iOS 16
-line's host-side patch (gpu/host/rog-relax.py) did.
-
-Upstream-Status: Pending
-Signed-off-by: iDroid rmx3562 <rmx3562@localhost>
+fragments that cover one pixel: a degrade, not Metal\x27s answer, as the iOS 16
+line\x27s host-side patch (gpu/host/rog-relax.py) did.
 ---
  crates/metal2vulkan/src/lower/fragment/mod.rs |  2 +-
  crates/metal2vulkan/src/lower/fragment/rog.rs | 25 ++++++++-----------
  2 files changed, 11 insertions(+), 16 deletions(-)
 
 diff --git a/crates/metal2vulkan/src/lower/fragment/mod.rs b/crates/metal2vulkan/src/lower/fragment/mod.rs
-index cbc96ecbe445467d05f37531ff1a3e51140ce4d3..ca6135f95a1f6de60dd2649620a44bff7e0a3ddd 100644
+index b484d22cbdda1d6dcb843b9af9d9f15ffaed9ef3..d16d301ad77e1015c6eed6b2da208338f3a65438 100644
 --- a/crates/metal2vulkan/src/lower/fragment/mod.rs
 +++ b/crates/metal2vulkan/src/lower/fragment/mod.rs
-@@ -282,7 +282,7 @@ pub fn finish(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
+@@ -281,7 +281,7 @@ pub fn finish(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
      }
      coverage::finish(cx)?;
      let interlock = if rog::declared(cx) {
