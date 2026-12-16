@@ -27,6 +27,9 @@ unsigned display_scale();
 
 // Read once a process, from the root set at start.
 const Identity& get();
+// The product version's major number: "16.7.16" is 16, "27.2.1" is 27. Kernels of iOS 16
+// and of iOS 27 differ in the shapes of several MIG, IOSurface and framebuffer replies.
+int os_major();
 // Whether the root is a phone's (the firmware iDroid was made for), a watch's, or a Mac's.
 bool phone();
 bool watch();

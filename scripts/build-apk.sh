@@ -100,6 +100,14 @@ if [ -f build/gpu/host/bin/gpu-host ] && { [ -d build/gpu/bundle/reims-graphics.
 else
   echo "build-apk.sh: no build/gpu: the app will draw on the CPU, where that is chosen"
 fi
+# iPhone X's (iOS 16) Metal bundle: arm64, minos 16.0 (scripts/build-ios16-guest.sh).
+if [ -d build/gpu/bundle-ios16/reims-graphics.bundle ]; then
+  mkdir -p "$O/assets/gpu-ios16"
+  cp -R build/gpu/bundle-ios16/reims-graphics.bundle "$O/assets/gpu-ios16/"
+  (cd "$O" && zip -q -r base.apk assets/gpu-ios16)
+else
+  echo "build-apk.sh: no build/gpu/bundle-ios16: iPhone X (iOS 16) has no Metal bundle"
+fi
 # The firmware's preparation on the device (tools/fwprep, Go with cgo for LZFSE): what the
 # app's first-run guide runs after the download (app/src/.../FirmwareInstall.java).
 if command -v go >/dev/null; then
@@ -158,6 +166,14 @@ if [ -f build/guest-audio/iDroidAudio.driver/iDroidAudio ]; then
 else
   echo "build-apk.sh: no build/guest-audio: iOS will have no sound device"
 fi
+# iPhone X's (iOS 16) speaker driver: arm64, minos 16.0.
+if [ -f build/guest-audio-ios16/iDroidAudio.driver/iDroidAudio ]; then
+  mkdir -p "$O/assets/audio-ios16"
+  cp -R build/guest-audio-ios16/iDroidAudio.driver "$O/assets/audio-ios16/"
+  (cd "$O" && zip -q -r base.apk assets/audio-ios16)
+else
+  echo "build-apk.sh: no build/guest-audio-ios16: iPhone X (iOS 16) has no sound device"
+fi
 if [ -f build/guest-audio-mac/iDroidAudio.driver/Contents/MacOS/iDroidAudio ]; then
   mkdir -p "$O/assets/audio-mac"
   cp -R build/guest-audio-mac/iDroidAudio.driver "$O/assets/audio-mac/"
@@ -176,6 +192,20 @@ for daemon in build/guest-installer/idroid-installd build/guest-installer/idroid
   fi
 done
 (cd "$O" && zip -q -r base.apk assets/daemons)
+# iPhone X's (iOS 16) daemons and dylibs: arm64, minos 16.0.
+if [ -d build/guest-daemons-ios16 ]; then
+  mkdir -p "$O/assets/daemons-ios16"
+  for daemon in idroid-installd idroid-map-snapshot.dylib idroid-sensors.dylib idroid-dns idroid-location; do
+    if [ -f "build/guest-daemons-ios16/$daemon" ]; then
+      cp "build/guest-daemons-ios16/$daemon" "$O/assets/daemons-ios16/"
+    else
+      echo "build-apk.sh: no build/guest-daemons-ios16/$daemon"
+    fi
+  done
+  (cd "$O" && zip -q -r base.apk assets/daemons-ios16)
+else
+  echo "build-apk.sh: no build/guest-daemons-ios16: iPhone X (iOS 16) has no daemons"
+fi
 if [ -f build/guest-dns/idroid-dns-mac ]; then
   mkdir -p "$O/assets/daemons-mac"
   cp build/guest-dns/idroid-dns-mac "$O/assets/daemons-mac/idroid-dns"

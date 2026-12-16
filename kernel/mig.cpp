@@ -96,6 +96,25 @@ class Reply {
     return finish();
   }
 
+  // Complex reply with one OOL ports descriptor whose names live at `addr` in the caller's
+  // memory (MIG's mach_port_array_t out parameter), then payload after the NDR record.
+  uint32_t ool_ports_at(uint64_t addr, uint32_t count, uint32_t disposition, const void* data,
+                        uint32_t len) {
+    header(true);
+    uint32_t one = 1;
+    put(&one, 4);
+    uint8_t d[16] = {};
+    memcpy(d, &addr, 8);
+    d[9] = 1;  // copy: virtual copy
+    d[10] = static_cast<uint8_t>(disposition);
+    d[11] = 2;  // MACH_MSG_OOL_PORTS_DESCRIPTOR
+    memcpy(d + 12, &count, 4);
+    put(d, 16);
+    put_ndr();
+    if (len) put(data, len);
+    return finish();
+  }
+
   uint32_t spec(const ReplySpec& sp) {
     bool complex = sp.ret == 0 && (!sp.ports.empty() || sp.has_ool);
     if (!complex) return simple(sp.ret, sp.payload.data(), static_cast<uint32_t>(sp.payload.size()));
@@ -618,9 +637,23 @@ bool parse(Request& rq) {
       if (type == 0 /*port*/) {
         if (rq.nports < 8) memcpy(&rq.ports[rq.nports++], p, 4);
         p += 12;
+      } else if (type == 2 /* OOL ports: an array of names in the sender's memory */) {
+        if (end - p < 16) return false;
+        uint64_t addr;
+        uint32_t cnt;
+        memcpy(&addr, p, 8);
+        memcpy(&cnt, p + 12, 4);
+        if (cnt > 8) cnt = 8;
+        if (cnt) {
+          if (!vm::range_in_guest(addr, 4ull * cnt)) return false;
+          for (uint32_t k = 0; k < cnt && rq.nports < 8; ++k) {
+            memcpy(&rq.ports[rq.nports++], reinterpret_cast<const void*>(addr + 4ull * k), 4);
+          }
+        }
+        p += 16;
       } else {
         if (end - p < 16) return false;
-        p += 16;  // OOL, OOL ports, guarded port
+        p += 16;  // OOL memory, guarded port
       }
     }
   }
@@ -926,10 +959,27 @@ uint64_t serve(trap::Ctx& c, Kobj kind, const Request& rq, uint8_t* out, uint32_
                                         : vm::protect(arg<uint64_t>(rq, 0), arg<uint64_t>(rq, 8), arg<int32_t>(rq, 20) & 7));
       return 0;
     case gen::MIG_mach_ports_lookup: {
-      // _kernelrpc_mach_ports_lookup3 (same id): three port descriptors
-      uint32_t names[3] = {0, 0, 0}, disp[3] = {MACH_MSG_TYPE_MOVE_SEND, MACH_MSG_TYPE_MOVE_SEND, MACH_MSG_TYPE_MOVE_SEND};
+      // One id, two shapes: iOS 16's mach_ports_lookup answers with one out-of-line port
+      // array (MIG's mach_port_array_t); the same id on iOS 27 is
+      // _kernelrpc_mach_ports_lookup3, which answers with three port descriptors.
+      uint32_t names[3] = {0, 0, 0};
       for (int k = 0; k < 3; ++k) ipc::registered_get(static_cast<int>(rq.kobj_data), k, &names[k]);
-      n = r.ports(names, disp, 3);
+      if (identity::os_major() < 17) {
+        // The array's names must live in the caller's memory; its message is a header with
+        // no body, so the tail of the buffer it sent from is free until the reply lands.
+        uint8_t* scratch = const_cast<uint8_t*>(rq.body);
+        memcpy(scratch, names, sizeof names);
+        // The stub's reply (read off libsystem_kernel's mach_ports_lookup at
+        // 0x1c2619a88) is 56 bytes: header, one descriptor at 28, NDR, the count at 52,
+        // and no RetCode at all. Its check is msgh_size == 56, descriptor_count == 1,
+        // msgh_remote_port == 0, bytes 38/39 == disposition MOVE_SEND / type OOL_PORTS,
+        // and descriptor.count == init_port_setCnt.
+        uint32_t cnt = 3;
+        n = r.ool_ports_at(reinterpret_cast<uint64_t>(scratch), 3, MACH_MSG_TYPE_MOVE_SEND, &cnt, 4);
+      } else {
+        uint32_t disp[3] = {MACH_MSG_TYPE_MOVE_SEND, MACH_MSG_TYPE_MOVE_SEND, MACH_MSG_TYPE_MOVE_SEND};
+        n = r.ports(names, disp, 3);
+      }
       return 0;
     }
     case gen::MIG_host_get_io_main: {

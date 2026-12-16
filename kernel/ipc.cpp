@@ -72,6 +72,7 @@ struct Msg {
   uint32_t sender_ruid, sender_rgid;  // real, at send time
   int32_t sender_auid;                // audit user id at send time
   int32_t sender_asid;                // audit session id at send time
+  uint16_t too_large;                 // receives that found it too large for their buffer
 };
 
 struct NotifyRef {
@@ -1093,6 +1094,7 @@ uint64_t copyin_msg(const uint8_t* buf, uint32_t size, uint32_t bits, uint32_t l
   Msg* m = shm::make<Msg>();
   m->bits = bits & 0x80000000u;
   m->id = id;
+  m->too_large = 0;
   m->sender_pid = g->tasks[g_task].pid;
   m->sender_uid = proc::cred().euid;
   m->sender_gid = proc::cred().egid;
@@ -1416,18 +1418,37 @@ uint64_t receive(uint32_t name, uint64_t options, uint8_t* buf, uint32_t cap, in
       if (id) {
         Port& p = g->ports[id];
         Msg* m = p.head;
-        uint32_t need = msg_size(m) + trailer_size(options);
+        // A trailer is only written when the receiver asks for one (XNU's
+        // ipc_kmsg_add_trailer returns early otherwise), so it is not part of what must
+        // fit: launchd_cache_loader passes a buffer the exact size of the reply.
+        const bool wants_trailer = (options & 0xf000000ull) != 0;
+        const uint32_t need = msg_size(m) + (wants_trailer ? trailer_size(options) : 0);
         if (out_member) {
           uint32_t idx = rev(g_task)[id];
           *out_member = idx ? name_of(idx) : name;
         }
         if (need > cap) {
           if (options & 0x4 /*MACH_RCV_LARGE*/) {
+            // A message no receiver fits, tried again and again: one that came to a port
+            // that is not its own (a stale one, a name reused) stands at the head of the
+            // queue for ever, and the process behind it waits on nothing. Dropped after
+            // eight tries, which no receiver of its own message takes.
+            if (++m->too_large >= 8) {
+              p.head = m->next;
+              if (!p.head) p.tail = nullptr;
+              --p.count;
+              logf("ikernel: dropped a message no receiver fits: %u bytes from pid %d, after %u tries (pid %d)",
+                   msg_size(m), m->sender_pid, m->too_large, g->tasks[g_task].pid);
+              destroy_msg(m);
+              continue;
+            }
             // The message stays queued. The header gets the size to come back with
             // (trailer included) and, with MACH_RCV_LARGE_IDENTITY, the name of the
             // port it waits on: a receiver on a port set retries on that port.
             if (cap >= 8) memcpy(buf + 4, &need, 4);
-            if ((options & 0x8) && cap >= 16) {
+            // The identity bit: 0x8 is MACH_RCV_LARGE_IDENTITY in the 32-bit options, and
+            // the 64-bit ones this firmware's libxpc passes set 0x200 for it (measured).
+            if ((options & 0x208) && cap >= 16) {
               uint32_t idx = rev(g_task)[id];
               uint32_t on = idx ? name_of(idx) : 0;
               memcpy(buf + 12, &on, 4);

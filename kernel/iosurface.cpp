@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "gpu.h"
+#include "identity.h"
 #include "ipc.h"
 #include "log.h"
 #include "memobj.h"
@@ -621,9 +622,47 @@ void drop_global(uint32_t id) {
     if (s.used && s.dying && s.id == id) s.used = false;
 }
 
+// iOS 16's lock result is 0x980 bytes: 0xa00 minus 0x80 for a surface with no planes. Its
+// fields sit at the offsets IOSurface.framework 16.7.16 reads: pixels at 0x00, state at
+// 0x08, id at 0x18, width/height at 0x20/0x24, bytes a row at 0x28, plane 0's offset at
+// 0x2c, the plane count at 0x38; then 0x80-byte records from 0x68 (width, height, offset,
+// bytes a row, bytes an element and the element's size).
+void reply_iOS16(const Props& p, uint32_t id, const Local& l, std::vector<uint8_t>& out) {
+  out.assign(0x980, 0);
+  uint8_t* b = out.data();
+  auto u64 = [&](size_t off, uint64_t v) { memcpy(b + off, &v, 8); };
+  auto u32 = [&](size_t off, uint32_t v) { memcpy(b + off, &v, 4); };
+  auto u16 = [&](size_t off, uint16_t v) { memcpy(b + off, &v, 2); };
+  u64(0x00, l.addr + kStatePage);
+  u64(0x08, l.addr);
+  u64(0x10, l.addr + kState2);
+  u32(0x18, id);
+  u32(0x20, static_cast<uint32_t>(p.width));
+  u32(0x24, static_cast<uint32_t>(p.height));
+  u32(0x28, static_cast<uint32_t>(p.bytes_per_row));
+  u32(0x2c, 0);
+  u32(0x38, p.plane_count);
+  for (uint32_t i = 0; i < p.plane_count; ++i) {
+    const Plane& pl = p.planes[i];
+    size_t o = 0x68 + i * 0x80ull;
+    u32(o + 0x00, static_cast<uint32_t>(pl.width));
+    u32(o + 0x04, static_cast<uint32_t>(pl.height));
+    u32(o + 0x0c, static_cast<uint32_t>(pl.offset));
+    u32(o + 0x10, static_cast<uint32_t>(pl.bytes_per_row));
+    u16(o + 0x18, pl.bytes_per_element);
+    b[o + 0x1a] = pl.element_width;
+    b[o + 0x1b] = pl.element_height;
+    b[o + 0x54] = 0;  // not a compressed plane
+  }
+}
+
 // The create/lookup reply ("lock result"): 0x88 bytes, then one 0x98-byte record per
 // plane (at least one).
 void reply(const Props& p, uint32_t id, const Local& l, std::vector<uint8_t>& out) {
+  if (identity::os_major() < 17) {
+    reply_iOS16(p, id, l, out);
+    return;
+  }
   uint32_t n = p.plane_count ? p.plane_count : 1;
   out.assign(0x88 + n * 0x98ull, 0);
   uint8_t* b = out.data();
@@ -1175,18 +1214,33 @@ int32_t method(uint32_t selector, const std::vector<uint64_t>& in, const std::st
     case 4:  // lookup(id) -> lock result
       if (in.empty()) return kIOReturnBadArgument;
       return lookup(static_cast<uint32_t>(in[0]), struct_out);
-    case 13: {  // limits: offset/row alignment masks, max bytes per row, width, height; version 1 at 0x22
-      struct_out.assign(40, 0);
+    case 13: {  // the kernel's limits and its version
+      // iOS 27's struct is 40 bytes: offset and row alignment masks, the largest bytes per
+      // row, the largest width and height (u64 each), and a version 1 at 0x22. iOS 16's is
+      // 24 bytes: the same masks and largest bytes per row, then width and height as u16
+      // (copied from bytes 0..15 and the word at 0x10), and the version 1 at 0x16, which
+      // IOSurface.framework reads with ldrh and, where it is anything else, says
+      // "IOSurface.framework versus IOSurface.kext version mismatch" and makes no surfaces.
+      const bool narrow = identity::os_major() < 17;
+      struct_out.assign(narrow ? 24 : 40, 0);
       // The alignment masks of plane offsets and row strides, as layout() works them out: 64 bytes,
       // or the GPU host's linear images' alignment where it is more (gpu::surface_row_alignment),
       // as reims-vgpu's guest kext updates IOSurfaceRoot's limits with it.
       const uint32_t mask = gpu::surface_row_alignment() - 1;
       uint32_t align_masks[2] = {mask, mask};
       memcpy(struct_out.data(), align_masks, sizeof align_masks);
-      uint64_t v[3] = {16384ull * 16, 16384, 16384};
-      memcpy(struct_out.data() + 8, v, sizeof v);
       uint16_t one = 1;
-      memcpy(struct_out.data() + 0x22, &one, 2);
+      if (narrow) {
+        uint64_t max_bytes_per_row = 16384ull * 16;
+        memcpy(struct_out.data() + 8, &max_bytes_per_row, 8);
+        uint16_t side[2] = {16384, 16384};
+        memcpy(struct_out.data() + 0x10, side, sizeof side);
+        memcpy(struct_out.data() + 0x16, &one, 2);
+      } else {
+        uint64_t v[3] = {16384ull * 16, 16384, 16384};
+        memcpy(struct_out.data() + 8, v, sizeof v);
+        memcpy(struct_out.data() + 0x22, &one, 2);
+      }
       return 0;
     }
     case 34: {  // lookup from a mach port(name) -> lock result

@@ -65,6 +65,12 @@ const Identity& get() {
   return g_id;
 }
 
+int os_major() {
+  int n = 0;
+  for (const char* p = get().os_version; *p >= '0' && *p <= '9'; ++p) n = n * 10 + (*p - '0');
+  return n;
+}
+
 unsigned display_scale() { return g_scale; }
 
 bool configure_display(const char* spec) {

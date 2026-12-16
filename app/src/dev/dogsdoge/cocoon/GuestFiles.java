@@ -47,8 +47,10 @@ final class GuestFiles {
             return;
         }
         if (device.iphone()) MicLink.prepare(c, root.getParentFile());
-        copyCached(c, "assets/audio/iDroidAudio.driver/", new File(root, "Library/Audio/Plug-Ins/HAL/iDroidAudio.driver"));
-        copyCached(c, "assets/daemons/", new File(root, "usr/libexec"));
+        boolean ios16 = device == Device.IPHONEX;
+        copyCached(c, ios16 ? "assets/audio-ios16/iDroidAudio.driver/" : "assets/audio/iDroidAudio.driver/",
+                new File(root, "Library/Audio/Plug-Ins/HAL/iDroidAudio.driver"));
+        copyCached(c, ios16 ? "assets/daemons-ios16/" : "assets/daemons/", new File(root, "usr/libexec"));
         daemonJobs(c, root);
         shallowFramebuffer(root);
         timeZone(root, device);

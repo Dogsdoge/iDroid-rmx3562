@@ -1321,6 +1321,9 @@ struct Connection {
   bool home_button = false;
   uint64_t report_queue = 0;
   uint32_t* fast_path = nullptr;  // a FastPath client's mapping: u32 size, then the latest event
+  // The framebuffer client's layers: the surface id each one shows, as selector 6 set it
+  // (iOS 16's way of handing the picture over; iOS 27's sends them in the swap's state).
+  uint32_t layer_surface[8] = {};
 };
 ObjectList<Connection> g_conns;
 
@@ -3749,6 +3752,17 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
           oscal[0] = 1;
         } else if (selector == 25 && scalar_out >= 1) {  // GetPowerState
           oscal[0] = g_panel_on->load(std::memory_order_acquire);
+        } else if (selector == 6 && scalars.size() >= 2) {
+          // A layer's surface: (layer, surface | 0x80000000, flags), 0x80000000 alone for a
+          // layer with none. iOS 16 hands the picture over this way; the swap that follows
+          // names no surface id at all.
+          const uint32_t layer = static_cast<uint32_t>(scalars[0]);
+          const uint32_t wanted = static_cast<uint32_t>(scalars[1]);
+          const uint32_t surface = wanted & 0x7fffffffu;
+          if (conn && layer < 8) {
+            __atomic_store_n(&conn->layer_surface[layer], surface, __ATOMIC_RELEASE);
+          }
+          ILOG(kMissing, "framebuffer: layer %u shows surface %u (asked %#x)", layer, surface, wanted);
         } else if (selector == 4 && scalar_out >= 1) {  // SwapBegin -> swap id
           static uint32_t swap_id = 0;
           oscal[0] = ++swap_id;
@@ -3764,78 +3778,98 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
             }
             logf("  SwapEnd state: %s", line);
           }
-          // The state IOMobileFramebuffer.framework builds between SwapBegin and SwapEnd:
-          // the swap id at 0x98, then the IOSurface id of each of the 4 layers.
-          // Where it names events (its 5 slots of them: the value to wait for at 0x50 and
-          // the value to signal at 0x78, 8 bytes each; the two events' ports at 0x2a8 and
-          // 0x2bc, 4 bytes each), the swap is shown once those it waits on are there.
-          // On macOS 27.3 (sz >= 0x830), swap id / layer ids / rects / active_mask / event ports
-          // are shifted by +0x40 relative to 27.2.1 (sz < 0x830).
-          const size_t delta = (inband.size() >= 0x830) ? 0x40 : 0;
-          uint32_t ids[5];
-          memcpy(ids, inband.data() + 0x98 + delta, sizeof ids);
+          // The state IOMobileFramebuffer.framework builds between SwapBegin and SwapEnd.
+          // On macOS 27.3 (sz >= 0x830), swap id / layer ids / rects / active_mask / event
+          // ports are shifted by +0x40 relative to 27.2.1 (sz < 0x830). iOS 16's state is a
+          // different shape: its swap id is at 0x50, its surface at 0x54, its picture's
+          // size at 0x6c/0x70, and it names no events.
+          const bool ios16 = identity::os_major() < 17;
           const bool mac = identity::mac();
           constexpr uint32_t kCursorLayer = 1u << 1;
+          const size_t delta = (inband.size() >= 0x830) ? 0x40 : 0;
+          uint32_t ids[5] = {};
           uint32_t active_mask = 0;
-          if (mac && inband.size() >= 0x150 + delta) {
-            memcpy(&active_mask, inband.data() + 0x14c + delta, sizeof active_mask);
-          }
-          // A cursor-only update can still name the previous desktop surface. Leave it
-          // on screen instead of submitting another present for it. Keep the existing
-          // surface selection for other masks, including requests without a mask.
-          const bool cursor_only = active_mask == kCursorLayer;
+          bool cursor_only = false;
           Swap swap;
-          swap.id = ids[0];
-          for (int l = 1; !cursor_only && l <= 4 && !swap.surface; ++l) {
-            if (!ids[l]) continue;
-            if (mac && l == 2) continue;
-            if (l > 1) {
-              // Skip small overlay/cursor layers so they do not replace the primary scanout surface.
-              iosurface::Props lay;
-              void* base = nullptr;
-              if (!iosurface::hold(ids[l], &lay, &base)) continue;
-              const bool full = lay.width >= kPanelWidth / 2 && lay.height >= kPanelHeight / 2;
-              if (!full && !said_before(0xC0500000ull | (static_cast<uint64_t>(l) << 16) | lay.width)) {
-                logf("iokit: SwapEnd skipped overlay layer %d surf=%u (%lux%lu bpr=%lu)",
-                     l, ids[l], (unsigned long)lay.width, (unsigned long)lay.height,
-                     (unsigned long)lay.bytes_per_row);
+          if (ios16 && inband.size() >= 0x74) {
+            uint32_t id16 = 0, surface16 = 0, w = 0, h = 0;
+            memcpy(&id16, inband.data() + 0x50, 4);
+            memcpy(&surface16, inband.data() + 0x54, 4);
+            memcpy(&w, inband.data() + 0x6c, 4);
+            memcpy(&h, inband.data() + 0x70, 4);
+            swap.id = id16;
+            swap.surface = surface16;
+            ILOG(kMissing, "  SwapEnd iOS 16: swap %u, surface %u, %ux%u", id16, surface16, w, h);
+          } else {
+            // The state IOMobileFramebuffer.framework builds between SwapBegin and SwapEnd:
+            // the swap id at 0x98, then the IOSurface id of each of the 4 layers.
+            // Where it names events (its 5 slots of them: the value to wait for at 0x50 and
+            // the value to signal at 0x78, 8 bytes each; the two events' ports at 0x2a8 and
+            // 0x2bc, 4 bytes each), the swap is shown once those it waits on are there.
+            memcpy(ids, inband.data() + 0x98 + delta, sizeof ids);
+            if (mac && inband.size() >= 0x150 + delta) {
+              memcpy(&active_mask, inband.data() + 0x14c + delta, sizeof active_mask);
+            }
+            // A cursor-only update can still name the previous desktop surface. Leave it
+            // on screen instead of submitting another present for it. Keep the existing
+            // surface selection for other masks, including requests without a mask.
+            cursor_only = active_mask == kCursorLayer;
+            swap.id = ids[0];
+            for (int l = 1; !cursor_only && l <= 4 && !swap.surface; ++l) {
+              if (!ids[l]) continue;
+              if (mac && l == 2) continue;
+              if (l > 1) {
+                // Skip small overlay/cursor layers so they do not replace the primary scanout surface.
+                iosurface::Props lay;
+                void* base = nullptr;
+                if (!iosurface::hold(ids[l], &lay, &base)) continue;
+                const bool full = lay.width >= kPanelWidth / 2 && lay.height >= kPanelHeight / 2;
+                if (!full && !said_before(0xC0500000ull | (static_cast<uint64_t>(l) << 16) | lay.width)) {
+                  logf("iokit: SwapEnd skipped overlay layer %d surf=%u (%lux%lu bpr=%lu)",
+                       l, ids[l], (unsigned long)lay.width, (unsigned long)lay.height,
+                       (unsigned long)lay.bytes_per_row);
+                }
+                iosurface::unhold(ids[l]);
+                if (!full) continue;
               }
-              iosurface::unhold(ids[l]);
-              if (!full) continue;
+              swap.surface = ids[l];
             }
-            swap.surface = ids[l];
-          }
-          // Each layer's rectangles: the part of its surface shown at 0xac and where on the
-          // panel at 0x10c, 16 bytes a layer (x, y, width, height).
-          if (!cursor_only && inband.size() >= 0x14c + delta)
-            for (int l = 0; l < 4; ++l) {
-              if (!ids[l + 1]) continue;
-              if (mac && l == 1) continue;
-              SwapLayer layer{ids[l + 1], {}, {}, nullptr, false};
-              memcpy(layer.src, inband.data() + 0xac + delta + 0x10 * l, 16);
-              memcpy(layer.dst, inband.data() + 0x10c + delta + 0x10 * l, 16);
-              iosurface::Props lp;
-              void* base;
-              const uint32_t id = layer.surface;
-              if (iosurface::hold(id, &lp, &base)) {
-                layer.held = std::shared_ptr<void>(base, [id](void*) { iosurface::unhold(id); });
-                layer.ycbcr = lp.plane_count != 0 && scaler::knows(lp);
+            // Each layer's rectangles: the part of its surface shown at 0xac and where on the
+            // panel at 0x10c, 16 bytes a layer (x, y, width, height).
+            if (!cursor_only && inband.size() >= 0x14c + delta)
+              for (int l = 0; l < 4; ++l) {
+                if (!ids[l + 1]) continue;
+                if (mac && l == 1) continue;
+                SwapLayer layer{ids[l + 1], {}, {}, nullptr, false};
+                memcpy(layer.src, inband.data() + 0xac + delta + 0x10 * l, 16);
+                memcpy(layer.dst, inband.data() + 0x10c + delta + 0x10 * l, 16);
+                iosurface::Props lp;
+                void* base;
+                const uint32_t id = layer.surface;
+                if (iosurface::hold(id, &lp, &base)) {
+                  layer.held = std::shared_ptr<void>(base, [id](void*) { iosurface::unhold(id); });
+                  layer.ycbcr = lp.plane_count != 0 && scaler::knows(lp);
+                }
+                swap.layers.push_back(layer);
               }
-              swap.layers.push_back(layer);
+            if (inband.size() >= 0x2d0 + delta) {
+              for (int slot = 0; slot < 5; ++slot) {
+                uint32_t ports[2];
+                uint64_t values[2];
+                memcpy(&ports[0], inband.data() + 0x2a8 + delta + 4 * slot, 4);
+                memcpy(&ports[1], inband.data() + 0x2bc + delta + 4 * slot, 4);
+                memcpy(&values[0], inband.data() + 0x50 + 8 * slot, 8);
+                memcpy(&values[1], inband.data() + 0x78 + 8 * slot, 8);
+                if (uint64_t name = swap_event_name(ports[0])) swap.waits.push_back({name, values[0]});
+                if (uint64_t name = swap_event_name(ports[1])) swap.signals.push_back({name, values[1]});
+              }
             }
-          if (inband.size() >= 0x2d0 + delta) {
-            for (int slot = 0; slot < 5; ++slot) {
-              uint32_t ports[2];
-              uint64_t values[2];
-              memcpy(&ports[0], inband.data() + 0x2a8 + delta + 4 * slot, 4);
-              memcpy(&ports[1], inband.data() + 0x2bc + delta + 4 * slot, 4);
-              memcpy(&values[0], inband.data() + 0x50 + 8 * slot, 8);
-              memcpy(&values[1], inband.data() + 0x78 + 8 * slot, 8);
-              if (uint64_t name = swap_event_name(ports[0])) swap.waits.push_back({name, values[0]});
-              if (uint64_t name = swap_event_name(ports[1])) swap.signals.push_back({name, values[1]});
-            }
+            if (active_mask & kCursorLayer) update_cursor_layer(inband, ids[2]);
           }
-          if (active_mask & kCursorLayer) update_cursor_layer(inband, ids[2]);
+          // Where the state names no surface, the layer surfaces set by selector 6 are shown.
+          for (uint32_t l = 0; conn && l < 8 && !swap.surface; ++l) {
+            swap.surface = __atomic_load_n(&conn->layer_surface[l], __ATOMIC_ACQUIRE);
+          }
           if (!mac || swap.surface || Composer::composes(swap) || !swap.waits.empty() || !swap.signals.empty()) {
             swap_end(std::move(swap));
           }

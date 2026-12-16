@@ -33,8 +33,9 @@ final class Gpu {
     private static final String TAG = "iDroid";
     /** The host's socket, in the abstract namespace: this app's processes alone may connect. */
     private static final String SOCKET = "@dev.dogsdoge.cocoon.gpu";
-    /** The Metal bundle: the phone's, the watch's, and macOS's (Contents/MacOS layout). */
+    /** The Metal bundle: the phone's, iPhone X's (arm64, iOS 16), the watch's, and macOS's. */
     private static final String BUNDLE = "assets/gpu/reims-graphics.bundle/";
+    private static final String IOS16_BUNDLE = "assets/gpu-ios16/reims-graphics.bundle/";
     private static final String WATCH_BUNDLE = "assets/gpu-watch/reims-graphics.bundle/";
     private static final String MAC_BUNDLE = "assets/gpu-mac/reims-graphics.bundle/";
     /** The GPU's host, as the package carries it. */
@@ -184,7 +185,9 @@ final class Gpu {
         try {
             Device device = Device.current(c);
             File bundleDst = new File(home, "root/System/Library/Extensions/reims-graphics.bundle");
-            String bundleAsset = device == Device.WATCH ? WATCH_BUNDLE : device == Device.MAC ? MAC_BUNDLE : BUNDLE;
+            String bundleAsset = device == Device.WATCH ? WATCH_BUNDLE
+                    : device == Device.MAC ? MAC_BUNDLE
+                    : device == Device.IPHONEX ? IOS16_BUNDLE : BUNDLE;
             if (!installBundle(c, bundleAsset, bundleDst)) {
                 boolean hasMacBundle = device == Device.MAC
                         && new File(bundleDst, "Contents/MacOS/reims-graphics").exists();
@@ -597,8 +600,12 @@ final class Gpu {
             Collections.addAll(o, "--system-env", "CA_DISABLE_PRECOMPILED_PIPELINES=1",
                     "--system-env", "CA_DISABLE_COMPRESSED_CG_IMAGES=1");
         }
-        Collections.addAll(o, "--system-env", "RB_DISABLE_GPU=1",
-                "--system-env", "CA_DISABLE_COMPUTE_BLUR=1",
+        // iOS 16's window server composites with Metal: RB_DISABLE_GPU=1 leaves its RenderBox
+        // drawing nothing into the panel's surface.
+        if (Device.current(c) != Device.IPHONEX) {
+            Collections.addAll(o, "--system-env", "RB_DISABLE_GPU=1");
+        }
+        Collections.addAll(o, "--system-env", "CA_DISABLE_COMPUTE_BLUR=1",
                 "--system-env", "CA_DISABLE_BACKDROP_COMPUTE=1",
                 "--system-env", "CA_DISABLE_COMPUTE_COPY_BASE_MIP=1",
                 "--system-env", "CA_DISABLE_COMPUTE_DOWNSAMPLE_BLUR=1");

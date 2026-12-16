@@ -150,6 +150,51 @@ jobs:
           ls -l build/camera build/guest-audio build/guest-installer build/guest-dns build/guest-location \
                 build/gpu/host/bin build/gpu/host/lib build/gpu/bundle build/gpu/driver
 
+      # iPhone X (iOS 16) guest pieces are arm64 with iOS 16.0 as their minimum; the base
+      # APK's are arm64e / iOS 27. Build them from this tree's sources on the Linux runner.
+      - name: iOS 16 cross toolchain (clang 20, ld64.lld, ldid)
+        run: |
+          set -e
+          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/llvm.asc >/dev/null
+          echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-20 main" | sudo tee /etc/apt/sources.list.d/llvm-20.list >/dev/null
+          sudo apt-get update -q
+          sudo apt-get install -y -q clang-20 lld-20
+          sudo ln -sf /usr/lib/llvm-20/bin/ld64.lld /usr/local/bin/ld64.lld
+          if ! command -v ldid >/dev/null; then
+            sudo apt-get install -y -q ldid || sudo apt-get install -y -q libplist-utils cmake libssl-dev libplist-dev
+          fi
+          command -v ldid || (
+            git clone -q --depth 1 https://github.com/ProcursusTeam/ldid /tmp/ldid &&
+            make -C /tmp/ldid -j"$(nproc)" &&
+            sudo install -m755 /tmp/ldid/ldid /usr/local/bin/ldid
+          )
+          clang-20 --version | head -1
+          command -v ldid
+
+      - name: iOS 16 SDK cache
+        id: ios16-sdk
+        uses: actions/cache@v4
+        with:
+          path: sdks
+          key: ios-sdk-27.2-v1
+
+      - name: iOS 16 SDK (fetch on a miss)
+        if: steps.ios16-sdk.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          git clone -q --filter=blob:none --sparse https://github.com/xybp888/iOS-SDKs sdks
+          cd sdks
+          git sparse-checkout set iPhoneOS27.2.sdk
+
+      - name: iOS 16 SDK path
+        run: |
+          set -e
+          SDK="$GITHUB_WORKSPACE/sdks/iPhoneOS27.2.sdk"
+          test -d "$SDK"
+          # ld64.lld 20 does not read arm64e.x1; arm64e is what the stubs mean.
+          grep -rl "arm64e\.x1" "$SDK" 2>/dev/null | xargs -r sed -i 's/arm64e\.x1/arm64e/g' || true
+          echo "IOS16_SDK=$SDK" >> "$GITHUB_ENV"
+
       # Opt-in: Mali-G610's vendor Vulkan is below metal2vulkan's floor; PanVK on
       # mali_kbase is the only hardware path. The 12-11 "2-minute hang" is
       # withdrawn (likely screen/surface loss); test with the screen kept on.
@@ -243,13 +288,23 @@ jobs:
           } >> build/gpu/driver/LICENSES.txt
           ls -l build/gpu/driver
 
-      - name: GPU host sources cache
-        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.gpu_host == 'true' }}
+      - name: GPU sources cache
         id: gpu-src-cache
         uses: actions/cache@v4
         with:
           path: work/src
-          key: gpu-host-src-${{ hashFiles('gpu/sources.lock', 'gpu/patches/**') }}-rust-toolchain-1
+          key: gpu-src-${{ hashFiles('gpu/sources.lock', 'gpu/patches/**') }}-v1
+
+      - name: GPU sources (reims-vgpu, metal2vulkan, libadrenotools)
+        if: steps.gpu-src-cache.outputs.cache-hit != 'true'
+        run: bash scripts/gpu-sources.sh reims-vgpu metal2vulkan libadrenotools
+
+      - name: iOS 16 guest assets (arm64 bundle, daemons, audio)
+        run: |
+          set -e
+          bash scripts/build-ios16-guest.sh
+          ls -l build/gpu/bundle-ios16/reims-graphics.bundle build/guest-daemons-ios16 \
+                build/guest-audio-ios16/iDroidAudio.driver
 
       - name: GPU host and library from source
         if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.gpu_host == 'true' }}
@@ -262,9 +317,7 @@ jobs:
           fi
           . "$HOME/.cargo/env"
           export PATH="$HOME/.cargo/bin:$PATH"
-          if [ "${{ steps.gpu-src-cache.outputs.cache-hit }}" != "true" ]; then
-            scripts/gpu-sources.sh reims-vgpu metal2vulkan libadrenotools
-          fi
+          bash scripts/gpu-sources.sh reims-vgpu metal2vulkan libadrenotools
           (cd work/src/reims-vgpu && rustup toolchain install && rustup target add aarch64-linux-android)
           scripts/build-gpu.sh lib host
           ls -l build/gpu/dist/lib build/gpu/dist/bin build/gpu/host/bin build/gpu/host/lib

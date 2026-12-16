@@ -142,9 +142,10 @@ final class Kernel {
             cmd.add("--wifi-socket");
             cmd.add(WifiLink.socketPath(c).getPath());
         }
-        // Read once so a change during startup takes effect on the next boot.
-        boolean camera = !device.iphone() || !safe && c.getSharedPreferences("panel", Context.MODE_PRIVATE)
-                .getBoolean(CameraLink.ENABLED, true);
+        // Read once so a change during startup takes effect on the next boot. iPhone X's camera
+        // provider is arm64e today; its GPU-side camera stays off until an arm64 build exists.
+        boolean camera = device != Device.IPHONEX && (!device.iphone() || !safe && c
+                .getSharedPreferences("panel", Context.MODE_PRIVATE).getBoolean(CameraLink.ENABLED, true));
         GuestFiles.install(c, new File(home, "root"), camera);
         syncAppliedSerial(home, bootSerial);
         // Hardware rendering, where the GPU's host starts.
@@ -404,7 +405,7 @@ final class Kernel {
 
     static synchronized void offline(Context c) throws IOException {
         synchronized (bootLock) { ++generation; }
-        switchTo(c, Device.PHONE);
+        switchTo(c, Device.current(c));
         if (panelAnswers(c)) throw new IOException("iOS is still running");
         for (int i = 0; i < 30; ++i) {
             File[] all = new File("/proc").listFiles();
@@ -476,15 +477,15 @@ final class Kernel {
 
     /** Finish a requested restart even if its activity goes away while the guest stops. */
     static synchronized void restartPhone(Context c) {
-        if (Device.current(c) != Device.PHONE || !hasFirmware(c)) return;
-        switchTo(c, Device.PHONE);
+        if (!Device.current(c).iphone() || !hasFirmware(c)) return;
+        switchTo(c, Device.current(c));
         boot(c);
     }
 
     /** Recheck the confirmed boot under the switch lock. The Home signal can beat its observer. */
     static synchronized boolean restartWaitingPhone(Context c, BootStats expected) {
         if (expected == null || expected != stats || process == null || process != expected.child
-                || Device.current(c) != Device.PHONE || !hasFirmware(c)) return false;
+                || !Device.current(c).iphone() || !hasFirmware(c)) return false;
         String report = BootDiagnostics.summary(c, expected);
         if (expected.waiting(android.os.SystemClock.elapsedRealtime()) == null || HomeReady.isSince(c, 0))
             return false;
