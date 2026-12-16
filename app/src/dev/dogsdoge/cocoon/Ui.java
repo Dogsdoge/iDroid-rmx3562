@@ -5,13 +5,16 @@ package dev.dogsdoge.cocoon;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.PorterDuff;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -20,6 +23,7 @@ import android.widget.Button;
 import android.widget.CompoundButton;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.Switch;
@@ -405,5 +409,127 @@ final class Ui {
 
     interface ChoiceChoice {
         void onChoice(int which);
+    }
+
+    // ---- the Google-native kit pieces (nav bar, notes, press wash) ----
+
+    /** The bottom navigation's destinations, in bar order. */
+    static final int NAV_HOME = 0, NAV_CONSOLE = 1, NAV_SETTINGS = 2;
+
+    /** The medium weight Google uses for titles and section labels. */
+    static Typeface medium() {
+        return Typeface.create("sans-serif-medium", Typeface.NORMAL);
+    }
+
+    /** A row that says something rather than going somewhere: label, then a line under it. */
+    void noteRow(LinearLayout group, CharSequence title, CharSequence detail) {
+        noteRow(group, title, detail, warn);
+    }
+
+    void noteRow(LinearLayout group, CharSequence title, CharSequence detail, int detailColor) {
+        separator(group);
+        LinearLayout r = new LinearLayout(a);
+        r.setOrientation(LinearLayout.VERTICAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(dp(16), dp(8), dp(16), dp(8));
+        r.setMinimumHeight(rowHeight);
+        TextView l = label(r, title, 16, textPrimary);
+        l.setText(words(title));
+        if (detail != null) {
+            TextView d = label(r, detail, 14, detailColor);
+            d.setText(words(detail));
+        }
+        group.addView(r);
+    }
+
+    /** A vector icon at its intrinsic 24dp, tinted the way the caller wants it. */
+    ImageView icon(int res, int tint) {
+        ImageView v = new ImageView(a);
+        v.setImageResource(res);
+        v.setColorFilter(tint, PorterDuff.Mode.SRC_IN);
+        v.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        return v;
+    }
+
+    /** The 10% white wash a tap leaves on a row or a nav item. */
+    Drawable pressed() {
+        StateListDrawable d = new StateListDrawable();
+        d.addState(new int[] {android.R.attr.state_pressed}, new ColorDrawable(0x22FFFFFF));
+        d.addState(new int[0], new ColorDrawable(Color.TRANSPARENT));
+        return d;
+    }
+
+    private GradientDrawable rounded(int fill, int radius) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(fill);
+        g.setCornerRadius(radius);
+        return g;
+    }
+
+    /**
+     * The Material 3 navigation bar: three equal items, each a 24dp icon over a 12sp label.
+     * The active item's icon sits on a 56x32dp pill in the nav's blue and its words in the
+     * pale blue; the bar has a hairline above it. The caller adds it at the bottom of its
+     * root. The active item does nothing; the home item returns to the launcher with
+     * CLEAR_TOP so the stack cannot hold two of it.
+     */
+    View navBar(Activity activity, int current) {
+        LinearLayout wrap = new LinearLayout(activity);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        View top = new View(activity);
+        top.setBackgroundColor(line);
+        wrap.addView(top, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1));
+        LinearLayout bar = new LinearLayout(activity);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setBackgroundColor(bg);
+        bar.addView(navItem(activity, R.drawable.ic_home, R.string.home_tab_home, NAV_HOME, current),
+                new LinearLayout.LayoutParams(0, dp(80), 1));
+        bar.addView(navItem(activity, R.drawable.ic_console, R.string.home_tab_console, NAV_CONSOLE, current),
+                new LinearLayout.LayoutParams(0, dp(80), 1));
+        bar.addView(navItem(activity, R.drawable.ic_settings, R.string.home_tab_settings, NAV_SETTINGS, current),
+                new LinearLayout.LayoutParams(0, dp(80), 1));
+        wrap.addView(bar);
+        return wrap;
+    }
+
+    private View navItem(final Activity activity, int iconRes, int labelRes, final int index, int current) {
+        boolean active = index == current;
+        int tint = active ? a.getColor(R.color.nav_active_text) : textSecondary;
+        LinearLayout item = new LinearLayout(activity);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setGravity(Gravity.CENTER);
+        item.setBackground(pressed());
+        item.setContentDescription(activity.getString(labelRes));
+
+        FrameLayout pill = new FrameLayout(activity);
+        if (active) pill.setBackground(rounded(a.getColor(R.color.nav_active), dp(16)));
+        ImageView icon = icon(iconRes, tint);
+        pill.addView(icon, new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(56), dp(32));
+        plp.topMargin = dp(10);
+        item.addView(pill, plp);
+
+        TextView label = new TextView(activity);
+        label.setText(labelRes);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        label.setTextColor(tint);
+        label.setTypeface(medium());
+        label.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = dp(4);
+        item.addView(label, tlp);
+
+        if (!active) {
+            item.setOnClickListener(v -> {
+                Class<?> target = index == NAV_HOME ? HomeActivity.class
+                        : index == NAV_CONSOLE ? ConsoleActivity.class : SettingsActivity.class;
+                Intent intent = new Intent(activity, target);
+                if (index == NAV_HOME)
+                    intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                activity.startActivity(intent);
+            });
+        }
+        return item;
     }
 }

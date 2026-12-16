@@ -52,6 +52,9 @@ const (
 // The firmwares install knows, by device. Device.java lists the same IPSW members.
 var firmwares = map[string]firmwareSet{
 	phoneDevice: {ipswSize, systemImage, systemSize, cryptexImage, cryptexSize, "", 0, deviceTree, deviceTreeSize},
+	// iPhone X, iOS 16.7.16 (20H392): the System volume and the OS cryptex are plain APFS
+	// images (087-86698-044 / 087-86593-047.dmg), not AEA archives.
+	"iPhone10,3": {6171035648, "087-86698-044.dmg", 4730814044, "087-86593-047.dmg", 2743074816, "", 0, "DeviceTree.d22ap.im4p", 33719},
 	"Watch7,1":  {5578255034, "141-08453-168.dmg.aea", 5033164800, "", 0, "", 0, "DeviceTree.n207sap.im4p", 39613},
 	// MacBook Air (M1): macOS 27.2.1 (26B131).
 	macDevice: {25595954706, "141-12228-174.dmg.aea", 11274289152, "141-12293-176.dmg.aea", 2415919104, "141-12233-179.dmg", 54525952, "DeviceTree.j313ap.im4p", 43208},

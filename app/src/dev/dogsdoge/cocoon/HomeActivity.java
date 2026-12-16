@@ -1,4 +1,4 @@
-// Modified for the Cocoon fork (RMX3562), 2026-12-14.
+// Modified for the Cocoon fork (RMX3562), 2026-12-16.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 package dev.dogsdoge.cocoon;
@@ -7,22 +7,23 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
-import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 /**
- * The launcher: a home screen that never boots iOS and never forces the firmware download.
- * A quiet page with the state, one filled action and a few plain text choices above the
- * Material navigation bar.
+ * The launcher: the state of the system, one filled action, and two quiet rows above the
+ * Material navigation bar. It never boots the guest by itself.
  */
 public final class HomeActivity extends Activity {
     private Ui ui;
     private TextView status;
-    private Button start, stop, firmwareButton;
+    private Button start, stop, install;
+    private LinearLayout rows;
     private boolean firmware, running, setup;
 
     @Override
@@ -38,59 +39,56 @@ public final class HomeActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(ui.bg);
         root.setFitsSystemWindows(true);
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
         int pad = ui.dp(24);
+        content.setPadding(pad, ui.dp(36), pad, ui.dp(16));
+        scroll.addView(content, new ScrollView.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        FrameLayout content = new FrameLayout(this);
-        root.addView(content, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+        TextView title = ui.label(content, "Cocoon", 30, ui.textPrimary);
+        title.setTypeface(Ui.medium());
 
-        LinearLayout center = new LinearLayout(this);
-        center.setOrientation(LinearLayout.VERTICAL);
-        center.setGravity(Gravity.CENTER_HORIZONTAL);
-        center.setPadding(pad, 0, pad, 0);
-        content.addView(center, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
-
-        status = ui.label(center, "", 15, ui.textSecondary);
-        status.setGravity(Gravity.CENTER);
+        status = ui.label(content, "", 15, ui.textSecondary);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = ui.dp(6);
+        status.setLayoutParams(slp);
 
         start = new Button(this);
-        start.setText(R.string.home_start);
+        start.setAllCaps(false);
+        start.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        start.setTypeface(Ui.medium());
         start.setOnClickListener(v -> primary());
         ui.primary(start);
-        LinearLayout.LayoutParams startLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        startLp.topMargin = ui.dp(28);
-        center.addView(start, startLp);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ui.dp(52));
+        blp.topMargin = ui.dp(24);
+        content.addView(start, blp);
 
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setGravity(Gravity.CENTER);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
         stop = ui.button(actions, getString(R.string.home_stop), v -> stop());
         ui.flat(stop);
-        stop.setVisibility(View.GONE);
-        firmwareButton = ui.button(actions, getString(R.string.home_firmware),
-                v -> startActivity(new Intent(this, SetupActivity.class)));
-        ui.flat(firmwareButton);
-        firmwareButton.setVisibility(View.GONE);
-        Button install = ui.button(actions, getString(R.string.home_install), v -> InstallActivity.pick(this));
+        install = ui.button(actions, getString(R.string.home_install), v -> InstallActivity.pick(this));
         ui.flat(install);
-        LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        actionsLp.topMargin = ui.dp(8);
-        center.addView(actions, actionsLp);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        alp.topMargin = ui.dp(4);
+        content.addView(actions, alp);
 
-        TextView version = new TextView(this);
-        version.setText(getString(R.string.home_version, version()));
-        version.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);
-        version.setTextColor(ui.textSecondary);
+        rows = new LinearLayout(this);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        content.addView(rows, ui.wrap(ui.dp(20)));
+
+        TextView version = ui.label(content, getString(R.string.home_version, version()), 12, ui.textSecondary);
         version.setAlpha(0.6f);
-        FrameLayout.LayoutParams versionLp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        versionLp.bottomMargin = ui.dp(16);
-        content.addView(version, versionLp);
+        version.setGravity(Gravity.CENTER);
+        version.setPadding(0, ui.dp(24), 0, 0);
 
+        root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
         root.addView(ui.navBar(this, Ui.NAV_HOME));
         setContentView(root);
         refresh();
@@ -128,7 +126,6 @@ public final class HomeActivity extends Activity {
             boolean fw = Kernel.hasFirmware(app);
             boolean needsSetup = Setup.needed(app);
             boolean run = fw && !needsSetup && Kernel.running(app);
-            DebugLog.event(app, "home", "firmware=" + fw + " setup=" + needsSetup + " running=" + run);
             runOnUiThread(() -> {
                 firmware = fw;
                 setup = needsSetup;
@@ -147,9 +144,45 @@ public final class HomeActivity extends Activity {
                     start.setText(R.string.home_start);
                 }
                 stop.setVisibility(run ? View.VISIBLE : View.GONE);
-                firmwareButton.setVisibility(fw ? View.VISIBLE : View.GONE);
+                renderRows();
             });
         }, "home-status").start();
+    }
+
+    private void renderRows() {
+        rows.removeAllViews();
+        Device cur = Device.current(this);
+        LinearLayout g = ui.card(rows, getString(R.string.settings_firmware));
+        ui.row(g, getString(R.string.settings_firmware_version),
+                getString(R.string.settings_device_version_detail, cur.system, cur.version, cur.name),
+                v -> chooseFirmware());
+        ui.footer(g, getString(cur.installed(this) ? R.string.settings_firmware_installed
+                : R.string.settings_firmware_missing));
+    }
+
+    private void chooseFirmware() {
+        Device[] devices = Device.listed();
+        Device cur = Device.current(this);
+        String[] labels = new String[devices.length];
+        int checked = 0;
+        for (int i = 0; i < devices.length; i++) {
+            labels[i] = getString(R.string.settings_device_version_detail, devices[i].system, devices[i].version,
+                    devices[i].name) + (devices[i].installed(this) ? " ✓" : "");
+            if (devices[i] == cur) checked = i;
+        }
+        ui.choose(getString(R.string.settings_device_choose), labels, checked, which -> {
+            Device d = devices[which];
+            if (d == Device.current(this)) return;
+            if (DownloadService.running()) {
+                android.widget.Toast.makeText(this, R.string.settings_device_busy, android.widget.Toast.LENGTH_LONG).show();
+                return;
+            }
+            final Context app = getApplicationContext();
+            new Thread(() -> {
+                Kernel.switchTo(app, d);
+                runOnUiThread(this::refresh);
+            }, "switch device").start();
+        });
     }
 
     @Override

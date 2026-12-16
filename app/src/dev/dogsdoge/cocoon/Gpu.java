@@ -69,7 +69,7 @@ final class Gpu {
 
     enum DriverMode {
         AUTO(R.string.settings_gpu_driver_auto),
-        TURNIP(R.string.settings_gpu_driver_turnip),
+        PANVK(R.string.settings_gpu_driver_panvk),
         SYSTEM(R.string.settings_gpu_driver_system);
 
         private static final String PREF = "gpu_driver_mode";
@@ -90,10 +90,9 @@ final class Gpu {
         }
     }
 
+    /** MTK Mali-G610 draws through PanVK; no SoC preference for Adreno's Turnip. */
     private static boolean prefersTurnipSoc() {
-        if (android.os.Build.VERSION.SDK_INT < 31) return false;
-        String soc = android.os.Build.SOC_MODEL;
-        return "SM6475".equalsIgnoreCase(soc);
+        return false;
     }
 
     enum TurnipMode {
@@ -115,6 +114,32 @@ final class Gpu {
             String saved = c.getSharedPreferences("panel", Context.MODE_PRIVATE).getString(PREF, SAFE.name());
             try { return valueOf(saved); }
             catch (IllegalArgumentException e) { return SAFE; }
+        }
+
+        void save(Context c) {
+            c.getSharedPreferences("panel", Context.MODE_PRIVATE).edit().putString(PREF, name()).apply();
+        }
+    }
+
+    /** Mali/PanVK modes for this device (MTK Mali-G610), where Turnip's modes are Adreno's. */
+    enum PanvkMode {
+        COMPAT(R.string.settings_panvk_compat, "M2V_SMALL_FLOOR=1"),
+        STANDARD(R.string.settings_panvk_standard),
+        SAFE(R.string.settings_panvk_safe, "M2V_SMALL_FLOOR=1", "MESA_VK_ENABLE_SUBMIT_THREAD=0");
+
+        private static final String PREF = "panvk_mode";
+        final int label;
+        final String[] env;
+
+        PanvkMode(int label, String... env) {
+            this.label = label;
+            this.env = env;
+        }
+
+        static PanvkMode current(Context c) {
+            String saved = c.getSharedPreferences("panel", Context.MODE_PRIVATE).getString(PREF, COMPAT.name());
+            try { return valueOf(saved); }
+            catch (IllegalArgumentException e) { return COMPAT; }
         }
 
         void save(Context c) {
@@ -199,10 +224,10 @@ final class Gpu {
                 if (listens(p, log, from, SOCKET)) {
                     Log.i(TAG, "the GPU's host is up (" + a.name() + ", " + a.probe + ")");
                     remember(c, home, a.driver);
-                    if (device == Device.PHONE || device == Device.PAD) {
+                    if (device.iphone() || device == Device.PAD) {
                         try {
                             File root = new File(home, "root");
-                            if (device == Device.PHONE && (a.probe == Probe.SERVICES || a.probe == Probe.APPS))
+                            if (device.iphone() && (a.probe == Probe.SERVICES || a.probe == Probe.APPS))
                                 PosterCache.refresh(root);
                             else PosterCache.refreshEmpty(root);
                         } catch (IOException e) {
@@ -210,7 +235,7 @@ final class Gpu {
                         }
                     }
                     if (a.probe == Probe.SERVICES)
-                        return serviceOptions(home, true, device == Device.PHONE && enableCamera);
+                        return serviceOptions(home, true, device.iphone() && enableCamera);
                     List<String> o = options(c, home, a.small, enableCamera);
                     if (a.probe == Probe.APPS) Collections.addAll(o, "--gpu-not", "backboardd");
                     return o;
@@ -342,17 +367,17 @@ final class Gpu {
         }
         // Try the system driver with the adapter before settling for a services-only
         // phone boot. The small floor cannot promise the iOS compositor's blends.
-        if (shim && device == Device.PHONE)
+        if (shim && device.iphone())
             order.add(new Attempt(Driver.SYSTEM, true, true, Probe.APPS));
         for (Driver driver : drivers) {
             if (device == Device.WATCH)
                 order.add(new Attempt(driver, true, false, Probe.APPS));
             else if (driver == Driver.PANVK)
                 order.add(new Attempt(driver, true, false, appsOnly ? Probe.APPS : Probe.EXPERIMENTAL));
-            else if (device == Device.PHONE)
+            else if (device.iphone())
                 order.add(new Attempt(driver, true, false, Probe.SERVICES));
         }
-        if (shim && device != Device.PHONE)
+        if (shim && !device.iphone())
             order.add(new Attempt(Driver.SYSTEM, true, true, device == Device.MAC ? Probe.YES : Probe.APPS));
         // Keep the iPad's app-capable attempts first. Without Metal the default
         // Mercury wallpaper stays black even when the CPU draws the Home Screen.
@@ -380,9 +405,9 @@ final class Gpu {
         if (hasDriver(c, Driver.TURNIP)) available.add(Driver.TURNIP);
         if (hasDriver(c, Driver.PANVK)) available.add(Driver.PANVK);
         DriverMode pref = DriverMode.current(c);
-        if (pref == DriverMode.TURNIP && available.contains(Driver.TURNIP)) {
-            available.remove(Driver.TURNIP);
-            available.add(0, Driver.TURNIP);
+        if (pref == DriverMode.PANVK && available.contains(Driver.PANVK)) {
+            available.remove(Driver.PANVK);
+            available.add(0, Driver.PANVK);
             return available;
         }
         if (pref == DriverMode.SYSTEM) {
@@ -435,9 +460,9 @@ final class Gpu {
             Collections.addAll(o,
                     "--env", "IDROID_VULKAN_DRIVER_NAME=" + PANVK,
                     "--env", "PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1",
-                    "--env", "M2V_SMALL_FLOOR=1",
-                    "--env", "MESA_VK_ENABLE_SUBMIT_THREAD=1",
-                    "--driver", libs);
+                    "--env", "MESA_VK_ENABLE_SUBMIT_THREAD=1");
+            for (String env : PanvkMode.current(c).env) Collections.addAll(o, "--env", env);
+            Collections.addAll(o, "--driver", libs);
         } else {
             Collections.addAll(o, "--env", "IDROID_VULKAN_DRIVER_NAME=" + TURNIP);
             for (String env : TurnipMode.current(c).env) Collections.addAll(o, "--env", env);

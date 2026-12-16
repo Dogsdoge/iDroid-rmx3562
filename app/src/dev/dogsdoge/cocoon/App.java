@@ -1,16 +1,41 @@
-// Modified for the Cocoon fork (RMX3562), 2026-12-14.
+// Modified for the Cocoon fork (RMX3562), 2026-12-16.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 package dev.dogsdoge.cocoon;
 
+import android.app.Application;
+import android.content.Context;
+import android.content.res.Resources;
+
 /**
- * The process: the debug log's uncaught handler is in place before any screen, so a host crash
- * leaves files/logs/crash-host-&lt;time&gt;.txt for the debug bundle.
+ * The process: the debug log's uncaught handler is in place before any screen, and the
+ * application context carries the language chosen in Settings (AppLanguage). The resources
+ * are looked up on each call so a new choice applies without restarting the process.
  */
-public final class App extends android.app.Application {
+public final class App extends Application {
+    private volatile String localizedTag = "";
+    private volatile Context localized;
+
     @Override
     public void onCreate() {
         super.onCreate();
         DebugLog.init(this);
+    }
+
+    @Override
+    public Resources getResources() {
+        String tag = AppLanguage.saved(this);
+        if (tag.isEmpty()) return super.getResources();
+        Context c = localized;
+        if (c == null || !tag.equals(localizedTag)) {
+            synchronized (this) {
+                if (localized == null || !tag.equals(localizedTag)) {
+                    localized = AppLanguage.wrap(getBaseContext(), tag);
+                    localizedTag = tag;
+                }
+                c = localized;
+            }
+        }
+        return c.getResources();
     }
 }

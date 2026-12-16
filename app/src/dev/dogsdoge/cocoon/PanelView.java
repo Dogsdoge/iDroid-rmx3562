@@ -14,6 +14,7 @@ import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
@@ -37,7 +38,10 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 
+import java.io.File;
+import java.io.RandomAccessFile;
 import java.lang.ref.WeakReference;
+import java.nio.charset.StandardCharsets;
 import java.nio.ByteBuffer;
 import java.util.Collections;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -294,7 +298,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         Device device = Device.current(context);
         watch = device == Device.WATCH;
         mac = device == Device.MAC;
-        phoneDisplayPrefs = device == Device.PHONE
+        phoneDisplayPrefs = device.iphone()
                 ? context.getSharedPreferences(PhoneDisplay.PREFS, Context.MODE_PRIVATE) : null;
         macTouchPrefs = mac ? context.getSharedPreferences("panel", Context.MODE_PRIVATE) : null;
         padZoomPrefs = device == Device.PAD ? context.getSharedPreferences("panel", Context.MODE_PRIVATE) : null;
@@ -1267,40 +1271,99 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         return splashFade == 0 ? 0 : Math.min(1, (float) (now - splashFade) / SPLASH_FADE_MS);
     }
 
-    /** The animation `t` seconds in, over the panel; under it, once its story is told, the status. */
+    /** The boot screen: the last lines of the kernel's log, in place of an animation. */
     private void drawSplash(Canvas c, float t, float opacity) {
         int saved = opacity < 1 ? c.saveLayerAlpha(screen, (int) (255 * opacity)) : c.save();
         c.drawColor(Color.BLACK);
-        float scale = Math.min(screen.width(), screen.height());
-        float unit = scale * SPLASH_WIDTH / BootAnimation.WIDTH;
-        float cy = screen.centerY() - (BootAnimation.TOP + BootAnimation.BOTTOM) / 2 * unit;
-        animation.draw(c, screen.centerX(), cy, unit, t);
-        float told = Math.max(0, Math.min(1, (t - BootAnimation.INTRO + 0.6f) / 0.6f));
-        if (told > 0) {
-            float y = cy + BootAnimation.BOTTOM * unit + scale * 0.14f;
-            textPaint.setAlpha((int) (200 * told));
-            textPaint.setTextSize(scale * 0.045f);
-            c.drawText(status, screen.centerX(), y, textPaint);
-            textPaint.setTextSize(scale * 0.03f);
-            // The detail is a line of the log: a boot's failure can be longer than the panel is
-            // wide, and its start - the process and its signal - is what is looked for. Two
-            // lines, the second cut short, rather than one that loses both ends.
-            float room = screen.width() * 0.92f;
-            String said = statusDetail;  // one read: a boot's word can land meanwhile
-            android.text.TextPaint line = new android.text.TextPaint(textPaint);
+        long now = SystemClock.uptimeMillis();
+        if (now - bootLogAt >= 400) {
+            bootLogAt = now;
+            bootLogText = bootLogTail(getContext());
+        }
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setTypeface(Typeface.MONOSPACE);
+        p.setTextSize(Math.max(20f, screen.width() * 0.026f));
+        p.setColor(0xFFD5D7DB);
+        float pad = screen.width() * 0.05f;
+        float lineH = p.getTextSize() * 1.35f;
+        float bottom = screen.height() - pad;
+
+        // The status lines, where a boot's word and its detail go.
+        String st = status, dt = statusDetail;
+        float statusTop = bottom;
+        if (!dt.isEmpty()) {
+            Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG);
+            sp.setColor(0xFF9AA0A6);
+            sp.setTextSize(Math.max(18f, screen.width() * 0.026f));
+            float room = screen.width() - 2 * pad;
+            android.text.TextPaint line = new android.text.TextPaint(sp);
             line.setTextAlign(Paint.Align.LEFT);
-            android.text.StaticLayout detail = android.text.StaticLayout.Builder
-                    .obtain(said, 0, said.length(), line, (int) room)
-                    .setAlignment(android.text.Layout.Alignment.ALIGN_CENTER)
+            android.text.StaticLayout layout = android.text.StaticLayout.Builder
+                    .obtain(dt, 0, dt.length(), line, (int) room)
+                    .setAlignment(android.text.Layout.Alignment.ALIGN_NORMAL)
                     .setMaxLines(2)
                     .setEllipsize(android.text.TextUtils.TruncateAt.END)
                     .build();
+            statusTop = bottom - layout.getHeight();
             c.save();
-            c.translate(screen.centerX() - room / 2, y + scale * 0.07f - line.getTextSize());
-            detail.draw(c);
+            c.translate(pad, statusTop);
+            layout.draw(c);
             c.restore();
         }
+        if (!st.isEmpty()) {
+            Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG);
+            sp.setColor(0xFF8AB4F8);
+            sp.setTypeface(Typeface.DEFAULT);
+            sp.setTextSize(Math.max(22f, screen.width() * 0.032f));
+            float sy = statusTop - sp.getTextSize() * 0.5f;
+            c.drawText(st, pad, sy, sp);
+            statusTop = sy - sp.getTextSize() * 1.2f;
+        }
+
+        String[] lines = bootLogText.split("\n", -1);
+        float top = pad + p.getTextSize();
+        int max = Math.max(1, (int) ((statusTop - top) / lineH));
+        int from = Math.max(0, lines.length - max);
+        float y = top;
+        for (int i = from; i < lines.length; i++) {
+            String ln = lines[i];
+            if (ln.length() > 160) ln = ln.substring(0, 160);
+            c.drawText(ln, pad, y, p);
+            y += lineH;
+        }
         c.restoreToCount(saved);
+    }
+
+    private long bootLogAt;
+    private String bootLogText = "";
+
+    /** The tail of ikernel's and the GPU host's logs, for the boot screen. */
+    private static String bootLogTail(Context ctx) {
+        try {
+            File home = Kernel.home(ctx.getApplicationContext());
+            StringBuilder b = new StringBuilder();
+            for (String name : new String[] {"ikernel.log", "gpu-host.log"}) {
+                File f = new File(home, name);
+                if (!f.isFile()) continue;
+                try (RandomAccessFile r = new RandomAccessFile(f, "r")) {
+                    long len = r.length(), start = Math.max(0, len - 8192);
+                    r.seek(start);
+                    byte[] bytes = new byte[(int) (len - start)];
+                    r.readFully(bytes);
+                    String s = new String(bytes, StandardCharsets.UTF_8);
+                    if (start > 0) { int nl = s.indexOf('\n'); if (nl >= 0) s = s.substring(nl + 1); }
+                    if (b.length() > 0) b.append('\n');
+                    b.append(s);
+                }
+            }
+            String[] all = b.toString().split("\n");
+            int from = Math.max(0, all.length - 80);
+            StringBuilder out = new StringBuilder();
+            for (int i = from; i < all.length; i++) out.append(all[i]).append('\n');
+            return out.toString().trim();
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     // ---- the link (its reader thread) ----
