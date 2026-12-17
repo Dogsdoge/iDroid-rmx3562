@@ -3294,6 +3294,21 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
       } else {
         v = node_properties(node, snapshot).get(nm.c_str());
       }
+      Value property_keys;
+      // XNU answers this name with the entry's property key names (io_registry_entry_get_property_bin_buf
+      // in IOUserClient.cpp). iOS 16's libMobileGestalt asks for them and hashes each name to find its
+      // obfuscated Gestalt keys; the fuse state iBoot reports in /chosen is read this way.
+      if ((rq.id == 2879 || rq.id == 2889) && nm == "IORegistryEntryPropertyKeys") {
+        property_keys.t = Value::kArray;
+        Value keys_snapshot;
+        for (const auto& e : node_properties(node, keys_snapshot).dict) {
+          Value k;
+          k.t = Value::kString;
+          k.s = e.first;
+          property_keys.arr.push_back(std::move(k));
+        }
+        v = &property_keys;
+      }
       // Once a process for each: the compositor asks its display for two of them (underrun,
       // IdleState) every few frames.
       if (log_on(Log::kMissing) &&
