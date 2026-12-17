@@ -624,9 +624,12 @@ void drop_global(uint32_t id) {
 
 // iOS 16's lock result is 0x980 bytes: 0xa00 minus 0x80 for a surface with no planes. Its
 // fields sit at the offsets IOSurface.framework 16.7.16 reads: pixels at 0x00, state at
-// 0x08, id at 0x18, width/height at 0x20/0x24, bytes a row at 0x28, plane 0's offset at
-// 0x2c, the plane count at 0x38; then 0x80-byte records from 0x68 (width, height, offset,
-// bytes a row, bytes an element and the element's size).
+// 0x08, id at 0x18, the allocation's size at 0x1c, width/height at 0x20/0x24, bytes a row at
+// 0x28, plane 0's offset at 0x2c, the pixel format at 0x30, the plane count at 0x38, bytes
+// an element at 0x40 and the element's width/height at 0x42/0x43; then 0x80-byte records
+// from 0x68 (width, height, offset, bytes a row, bytes an element and the element's size).
+// IOSurface.framework's -allocationSize reads the copy of 0x1c at client+0x84, so without
+// it the surface's size is 0 and CGDataProviderCreateWithData refuses it.
 void reply_iOS16(const Props& p, uint32_t id, const Local& l, std::vector<uint8_t>& out) {
   out.assign(0x980, 0);
   uint8_t* b = out.data();
@@ -637,11 +640,16 @@ void reply_iOS16(const Props& p, uint32_t id, const Local& l, std::vector<uint8_
   u64(0x08, l.addr);
   u64(0x10, l.addr + kState2);
   u32(0x18, id);
+  u32(0x1c, static_cast<uint32_t>(p.alloc_size));
   u32(0x20, static_cast<uint32_t>(p.width));
   u32(0x24, static_cast<uint32_t>(p.height));
   u32(0x28, static_cast<uint32_t>(p.bytes_per_row));
   u32(0x2c, 0);
+  u32(0x30, p.pixel_format);
   u32(0x38, p.plane_count);
+  u16(0x40, p.bytes_per_element);
+  b[0x42] = p.element_width;
+  b[0x43] = p.element_height;
   for (uint32_t i = 0; i < p.plane_count; ++i) {
     const Plane& pl = p.planes[i];
     size_t o = 0x68 + i * 0x80ull;
