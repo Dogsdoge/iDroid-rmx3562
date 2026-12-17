@@ -2143,6 +2143,29 @@ struct HidDigitizerEventData {  // IOHIDDigitizerEventData, 160 bytes
 };
 static_assert(sizeof(HidDigitizerEventData) == 160);
 
+// iOS 16's digitizer data: 32-bit IOFixed coordinates, pressures and radii, with the
+// orientation fields in a union right after orientationType, and the update masks at
+// 0x5c..0x64. The 160-byte layout above is the newer one (doubles). Offsets here are from
+// iOS 16.7.16 IOKit's IOHIDEventGetIntegerValue/GetFloatValue digitizer cases.
+struct HidDigitizerEventData16 {  // 160 bytes on the wire (the trailing pad is ours)
+  uint32_t size, type, options;
+  uint8_t depth, reserved[3];
+  int32_t x, y, z;  // IOFixed, 16.16
+  uint32_t transducer_index, transducer_type, identity, event_mask, child_event_mask, button_mask;
+  int32_t tip_pressure, barrel_pressure, twist;
+  uint32_t orientation_type;
+  int32_t quality, density, irregularity, major_radius, minor_radius, accuracy;  // orientationType 2
+  uint32_t generation, will_update_mask, did_update_mask;
+  uint8_t pad[160 - 0x68];
+};
+static_assert(sizeof(HidDigitizerEventData16) == 160);
+static_assert(__builtin_offsetof(HidDigitizerEventData16, x) == 0x10);
+static_assert(__builtin_offsetof(HidDigitizerEventData16, transducer_index) == 0x1c);
+static_assert(__builtin_offsetof(HidDigitizerEventData16, transducer_type) == 0x20);
+static_assert(__builtin_offsetof(HidDigitizerEventData16, event_mask) == 0x28);
+static_assert(__builtin_offsetof(HidDigitizerEventData16, orientation_type) == 0x40);
+static_assert(__builtin_offsetof(HidDigitizerEventData16, did_update_mask) == 0x64);
+
 struct HidKeyboardEventData {  // IOHIDKeyboardEventData, 32 bytes
   uint32_t size, type, options;
   uint8_t depth, reserved[3];
@@ -2207,13 +2230,66 @@ void touch_from_host(HidService& d, uint32_t finger, uint32_t phase, float x, fl
   head.timestamp = mach_time_of(d.input_time, time_ns);
   if (trace_move) touches_note(arrived, head.timestamp);
   head.sender = g_nodes[d.node].id;
+  constexpr uint32_t kOptCollection = 1u << 1;
+  if (!mac && identity::os_major() < 17) {
+    // iOS 16's queue element holds one 28-byte header and the event data back to back,
+    // and its digitizer data is the 32-bit fixed-point layout above. Its appendChild does
+    // not add kIOHIDEventOptionIsCollection, so the parent event carries it.
+    struct Frame16 {
+      HidEventHeader h;
+      HidDigitizerEventData16 e[6];
+    } frame{};
+    static_assert(__builtin_offsetof(Frame16, e) == sizeof(HidEventHeader));
+    auto fixed = [](float v) -> int32_t { return static_cast<int32_t>(v * 65536.0f + 0.5f); };
+    HidDigitizerEventData16& hand = frame.e[0];
+    hand.size = sizeof(HidDigitizerEventData16);
+    hand.type = kDigitizer;
+    hand.transducer_type = kHand;
+    hand.event_mask = change & ~kFromEdgeTip;
+    unsigned active = 0;
+    float sum_x = 0, sum_y = 0;
+    for (uint32_t k = 0; k < 5; ++k) {
+      if (!g_fingers[k].down) continue;
+      ++active;
+      sum_x += g_fingers[k].x;
+      sum_y += g_fingers[k].y;
+    }
+    hand.options = kHidOptAbsolute | (active ? kOptRange | kOptTouch : 0) | kOptDisplayIntegrated | kOptCollection;
+    hand.x = fixed(active ? sum_x / active : f.x);
+    hand.y = fixed(active ? sum_y / active : f.y);
+    uint32_t n = 1;
+    for (uint32_t k = 0; k < 5; ++k) {
+      auto& g = g_fingers[k];
+      bool changed = k == finger;
+      if (!g.down && !changed) continue;
+      HidDigitizerEventData16& e = frame.e[n++];
+      e.size = sizeof(HidDigitizerEventData16);
+      e.type = kDigitizer;
+      e.options = kHidOptAbsolute | (g.down ? kOptRange | kOptTouch : 0);
+      e.depth = 1;
+      e.x = fixed(g.x);
+      e.y = fixed(g.y);
+      e.transducer_index = k + 1;
+      e.transducer_type = kFinger;
+      e.identity = k + 2;
+      e.event_mask = changed ? change : 0;
+      e.orientation_type = 2;
+      e.quality = e.density = e.irregularity = 1 << 16;
+      e.major_radius = e.minor_radius = 5 << 16;
+      hand.child_event_mask |= e.event_mask;
+    }
+    head.options = kHidOptAbsolute | (active ? kOptRange | kOptTouch : 0);
+    frame.h = head;
+    frame.h.event_count = n;
+    hid_enqueue(d, &frame, sizeof(HidEventHeader) + n * sizeof(HidDigitizerEventData16));
+    return;
+  }
   HidDigitizerEventData hand{};
   hand.size = sizeof hand;
   hand.type = kDigitizer;
   // IOHIDEventOptionIsCollection (IOHIDFamily's IOHIDEventTypes.h, also observed
   // by setting DigitizerCollection in macOS 26B131). Without it, macOS uses the
   // parent as a single contact and ignores the identities of its finger children.
-  constexpr uint32_t kOptCollection = 1u << 1;
   hand.transducer_type = kHand;
   hand.event_mask = change & ~kFromEdgeTip;
   unsigned active = 0;
