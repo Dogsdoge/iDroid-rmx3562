@@ -86,7 +86,9 @@ func prepareData(root, ikernel string, lockscreen bool) error {
 	}
 	// No lock screen: the phone is a window on an Android device, which has its own. With
 	// SpringBoard's SBDontLockEver the boot ends at the Home Screen, the screen stays on (no
-	// auto-lock) and the side button does not lock. Set as a managed preference of the user
+	// auto-lock) and the side button does not lock. iOS 16's startup transition reads that
+	// ivar before its defaults are loaded, so it also needs SBDontLockAfterCrash to choose
+	// the Home Screen instead of the lock screen. Set as a managed preference of the user
 	// (what a configuration profile would leave), not in com.apple.springboard.plist, which
 	// SpringBoard rewrites.
 	managed := filepath.Join(v, "Managed Preferences/mobile")
@@ -98,6 +100,7 @@ func prepareData(root, ikernel string, lockscreen bool) error {
 	prefs := map[string]any{"SBDisallowGlassTime": true}
 	if !lockscreen {
 		prefs["SBDontLockEver"] = true
+		prefs["SBDontLockAfterCrash"] = true
 	}
 	if err := writePlist(filepath.Join(managed, "com.apple.springboard.plist"), prefs); err != nil {
 		return err
