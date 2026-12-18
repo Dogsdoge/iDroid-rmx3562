@@ -27,6 +27,7 @@ final class Kernel {
     static final String DEFAULT_SERIAL = "F2LXJ0NN0D27";
     private static final String DEFAULT_PAD_SERIAL = "F2LXJ0NN0J31";
     private static final String DEFAULT_MAC_SERIAL = "C02MAC00IDRD";
+    private static final String DEVICE_IDENTITY_PATH = "private/var/db/idroid/device-identity";
     static final int MAX_SERIAL_LENGTH = 32;
     private static final String SERIAL_FIRST = "CDFGHJKMNP";
     private static final String SERIAL_CHARS = "0123456789ACDEFGHJKLMNPQRTUVWXYZ";
@@ -91,7 +92,7 @@ final class Kernel {
     private static State boot(Context c, boolean safe) {
         if (!hasFirmware(c)) return State.NO_FIRMWARE;
         if (process != null && process.isAlive()) {
-            if (Device.current(c).ios()) WifiLink.start(c);
+            if (Device.current(c).wifiBridge()) WifiLink.start(c);
             return State.RUNNING;
         }
         gpuRequired = false;
@@ -105,7 +106,7 @@ final class Kernel {
             if (current == Device.MAC) activeMacPanelSpec = savedMacPanelSpec(c);
             if ((current.iphone() || current == Device.MAC) && video == null)
                 video = VideoDecoderLink.reattach(home(c), current == Device.MAC);
-            if (current.ios()) {
+            if (current.wifiBridge()) {
                 final int reattachBoot;
                 synchronized (bootLock) {
                     reattachBoot = ++generation;
@@ -155,9 +156,12 @@ final class Kernel {
         cmd.add(BatteryLink.socketPath(c).getPath());
         cmd.add("--torch-socket");
         cmd.add(TorchLink.socketPath(c).getPath());
-        if (device.ios()) {
+        if (device.wifiBridge()) {
             cmd.add("--wifi-socket");
             cmd.add(WifiLink.socketPath(c).getPath());
+            Keyboard.bootArguments(cmd);
+            MouseState.bootArguments(cmd, Mouse.devices());
+            Gamepad.bootArguments(cmd);
         }
         // Read once so a change during startup takes effect on the next boot. iPhone X's camera
         // provider is arm64e today; its GPU-side camera stays off until an arm64 build exists.
@@ -305,7 +309,7 @@ final class Kernel {
             Log.i(TAG, "booted: " + ikernel);
             BatteryLink.poke();
             TorchLink.poke();
-            if (device.ios()) {
+            if (device.wifiBridge()) {
                 WifiLink.start(c);
                 WifiLink.poke();
             }
@@ -843,8 +847,21 @@ final class Kernel {
         return isValidSerial(s) ? s : null;
     }
 
-    /** Default serial number for the current device (matching tools/fwprep/registry.go and macos.go). */
+    /** Reads the persisted per-installation serial from the root's Data volume, or null if absent. */
+    static String readDeviceIdentitySerial(File root) {
+        if (root == null) return null;
+        for (String line : lines(new File(root, DEVICE_IDENTITY_PATH))) {
+            if (!line.startsWith("serial=")) continue;
+            String value = line.substring("serial=".length()).trim().toUpperCase(java.util.Locale.US);
+            return isValidSerial(value) ? value : null;
+        }
+        return null;
+    }
+
+    /** Default serial number for the current installation (persisted in device-identity, or legacy fallback). */
     static String defaultSerial(Context c) {
+        String persisted = readDeviceIdentitySerial(new File(home(c), "root"));
+        if (persisted != null) return persisted;
         Device d = Device.current(c);
         if (d == Device.PAD) return DEFAULT_PAD_SERIAL;
         if (d == Device.MAC) return DEFAULT_MAC_SERIAL;

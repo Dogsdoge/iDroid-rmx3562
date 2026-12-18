@@ -51,6 +51,7 @@ final class GuestFiles {
         copyCached(c, ios16 ? "assets/audio-ios16/iDroidAudio.driver/" : "assets/audio/iDroidAudio.driver/",
                 new File(root, "Library/Audio/Plug-Ins/HAL/iDroidAudio.driver"));
         copyCached(c, ios16 ? "assets/daemons-ios16/" : "assets/daemons/", new File(root, "usr/libexec"));
+        copyCached(c, "assets/gamepad/", new File(root, "System/Library/HIDPlugins/ServiceFilters"));
         // With the launch daemons of the bootstrap's packages where that setting is on: a
         // boot without it (off, or a safe boot) runs none of them.
         daemonJobs(c, root, enableSileo && SileoBootstrap.isInstalled(root));
