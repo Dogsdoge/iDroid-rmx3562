@@ -146,6 +146,8 @@ jobs:
              build/gpu/driver/
           cp /tmp/official/lib/arm64-v8a/libvulkan_freedreno.so build/gpu/driver/
           cp /tmp/official/assets/NOTICES.txt build/gpu/driver/LICENSES.txt
+          # build-apk.sh needs the GPU host's third-party notices beside the prebuilt host.
+          cp /tmp/official/assets/NOTICES.txt build/gpu/host/LICENSES.txt
 
           ls -l build/camera build/guest-audio build/guest-installer build/guest-dns build/guest-location \
                 build/gpu/host/bin build/gpu/host/lib build/gpu/bundle build/gpu/driver
