@@ -254,18 +254,22 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.panvk_r10_src == 'true' }}
         run: |
           set -e
-          sudo apt-get update -q
-          sudo apt-get install -y -q meson ninja-build glslang-tools pkg-config \
-            python3-mako python3-packaging python3-yaml \
-            llvm-21-dev libclang-21-dev clang-21 libclc-21-dev libllvmspirvlib-21-dev \
-            spirv-tools-dev
-          # The runner's default LLVM is 22 while its LLVMSPIRVLib is 21.1; Mesa requires
-          # the two to match, so name the LLVM 21 config the packages above installed.
-          export LLVM_CONFIG=/usr/lib/llvm-21/bin/llvm-config
-          grep -q KBASE_IOCTL_CS_TILER_HEAP_INIT_1_13 panvk-src/src/panfrost/lib/kmod/kbase_kmod.c
-          (cd panvk-src && ./build.sh "$ANDROID_NDK")
-          rm -rf panvk-src/dist/pkg && mkdir -p panvk-src/dist/pkg
-          unzip -oq panvk-src/dist/mali-panvk-*.zip -d panvk-src/dist/pkg
+          if [ ! -s panvk-src/dist/pkg/libvulkan_panfrost.so ]; then
+            if ! ls panvk-src/dist/mali-panvk-*.zip >/dev/null 2>&1; then
+              sudo apt-get update -q
+              sudo apt-get install -y -q meson ninja-build glslang-tools pkg-config \
+                python3-mako python3-packaging python3-yaml \
+                llvm-21-dev libclang-21-dev clang-21 libclc-21-dev libllvmspirvlib-21-dev \
+                spirv-tools-dev
+              # The runner's default LLVM is 22 while its LLVMSPIRVLib is 21.1; Mesa requires
+              # the two to match, so name the LLVM 21 config the packages above installed.
+              export LLVM_CONFIG=/usr/lib/llvm-21/bin/llvm-config
+              grep -q KBASE_IOCTL_CS_TILER_HEAP_INIT_1_13 panvk-src/src/panfrost/lib/kmod/kbase_kmod.c
+              (cd panvk-src && ./build.sh "$ANDROID_NDK")
+            fi
+            rm -rf panvk-src/dist/pkg && mkdir -p panvk-src/dist/pkg
+            unzip -oq panvk-src/dist/mali-panvk-*.zip -d panvk-src/dist/pkg
+          fi
           test -s panvk-src/dist/pkg/libvulkan_panfrost.so
           cp panvk-src/dist/pkg/libvulkan_panfrost.so build/gpu/driver/
           cat panvk-src/dist/pkg/NOTICE.txt >> build/gpu/driver/LICENSES.txt
@@ -305,6 +309,15 @@ jobs:
           bash scripts/build-ios16-guest.sh
           ls -l build/gpu/bundle-ios16/reims-graphics.bundle build/guest-daemons-ios16 \
                 build/guest-audio-ios16/iDroidAudio.driver
+
+      - name: Rust toolchain cache
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.gpu_host == 'true' }}
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.rustup
+            ~/.cargo
+          key: rust-toolchain-android-v1
 
       - name: GPU host and library from source
         if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.gpu_host == 'true' }}
