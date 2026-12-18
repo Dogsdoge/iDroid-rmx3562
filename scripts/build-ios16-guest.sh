@@ -84,7 +84,7 @@ FLAGS="--target=arm64-apple-ios$IOS16_MIN -isysroot $IOS16_SDK -O1 -Wall -fuse-l
 "$CLANG" $FLAGS guest/installer/idroid-installd.m -o "$D/idroid-installd" \
     -fobjc-arc -fblocks -framework Foundation
 "$CLANG" $FLAGS guest/location/idroid-location.m -o "$D/idroid-location" \
-    -fobjc-arc -framework Foundation -framework CoreLocation
+    -fobjc-arc -framework Foundation -framework CoreLocation -framework ExternalAccessory
 "$CLANG" $FLAGS guest/maps/MapSnapshot.m -o "$D/idroid-map-snapshot.dylib" \
     -fobjc-arc -dynamiclib -install_name /usr/libexec/idroid-map-snapshot.dylib -framework Foundation
 "$CLANG" $FLAGS guest/panel/Motion.m -o "$D/idroid-sensors.dylib" \
