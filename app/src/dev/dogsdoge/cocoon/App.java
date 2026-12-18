@@ -8,9 +8,10 @@ import android.content.Context;
 import android.content.res.Resources;
 
 /**
- * The process: the debug log's uncaught handler is in place before any screen, and the
- * application context carries the language chosen in Settings (AppLanguage). The resources
- * are looked up on each call so a new choice applies without restarting the process.
+ * The process: the debug log's uncaught handler is in place before any screen, the
+ * application context carries the language chosen in Settings (AppLanguage) and the
+ * optional privilege backend listener starts without blocking startup. The resources are
+ * looked up on each call so a new choice applies without restarting the process.
  */
 public final class App extends Application {
     private volatile String localizedTag = "";
@@ -20,6 +21,7 @@ public final class App extends Application {
     public void onCreate() {
         super.onCreate();
         DebugLog.init(this);
+        HostPrivilege.init(this);
     }
 
     @Override

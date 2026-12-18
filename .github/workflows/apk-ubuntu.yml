@@ -342,7 +342,7 @@ jobs:
       - name: APK
         run: |
           scripts/build-apk.sh | tee build/apk.log
-          if grep '^build-apk.sh: no' build/apk.log | grep -v 'mac'; then exit 1; fi
+          if grep '^build-apk.sh: no' build/apk.log | grep -v 'mac' | grep -v 'idroid-pkgclient'; then exit 1; fi
           mkdir -p out
           cp build/apk/cocoon.apk out/cocoon-rmx3562.apk
           if [ "${{ github.event.inputs.panvk_faux123_panfrost }}" = "true" ]; then
