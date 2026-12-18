@@ -326,6 +326,40 @@ constexpr int kResolve4Oid = 0x1fff;  // net.idroid.resolve4 (bypassing g_dyn)
 constexpr int kProcCpuType = 0x1ffe;  // sysctl.proc_cputype, optionally followed by a guest PID
 constexpr char kProcCpuTypeName[] = "sysctl.proc_cputype";
 constexpr char kResolve4Name[] = "net.idroid.resolve4";
+constexpr char kGradeCpuTypeName[] = "kern.grade_cputype";
+constexpr int kGradeCpuTypeOid = 0x1ffc;  // synthetic OID for kern.grade_cputype
+
+// XNU ml_grade_binary for an arm64e host (hw.cpusubtype is 2): the grade of an executable
+// slice, or 0 when it cannot run here. InstalledContentLibrary asks kern.grade_cputype for
+// every app slice and treats 0 as a 32-bit/incompatible bundle.
+int32_t grade_binary(int32_t type, int32_t subtype, int32_t features) {
+  constexpr int32_t kArm64 = 0x0100000c, kArm64All = 0, kArm64V8 = 1, kArm64E = 2;
+  constexpr int32_t kPtrauthAbi = 0x80000000, kPtrauthVersion = 0x0f000000;
+  if (type != kArm64) return 0;
+  if (subtype == kArm64E) {
+    // iOS rejects the unversioned arm64e slices. The current ptrauth ABI version
+    // (0 on iOS) is preferred over arm64; a later version is allowed at 11.
+    if (!(features & kPtrauthAbi)) return 0;
+    return ((features & kPtrauthVersion) >> 24) <= 0 ? 12 : 11;
+  }
+  return subtype == kArm64V8 ? 10 : subtype == kArm64All ? 9 : 0;
+}
+
+// kern.grade_cputype: newp is {cpu_type_t, cpu_subtype_t}, oldp gets the grade.
+Sys grade_cputype(uint64_t oldp, uint64_t oldlenp, uint64_t newp, uint64_t newlen) {
+  if (!oldlenp) return oldp ? Sys::fail(d::EFAULT_) : Sys::ok();
+  uint64_t cap = 0;
+  if (!copy_in(&cap, oldlenp, sizeof cap)) return Sys::fail(d::EFAULT_);
+  int32_t pair[2] = {};
+  if (!newp || newlen < sizeof pair || !copy_in(pair, newp, sizeof pair)) return Sys::fail(d::EINVAL_);
+  const int32_t grade = grade_binary(pair[0], pair[1] & ~0xff000000, pair[1] & 0xff000000);
+  if (oldp) {
+    if (cap < sizeof grade) return Sys::fail(d::ENOMEM_);
+    if (!copy_out(oldp, &grade, sizeof grade)) return Sys::fail(d::EFAULT_);
+  }
+  const uint64_t len = sizeof grade;
+  return copy_out(oldlenp, &len, sizeof len) ? Sys::ok() : Sys::fail(d::EFAULT_);
+}
 
 Sys read_proc_cputype(int32_t target, uint64_t oldp, uint64_t oldlenp, uint64_t newp) {
   if (newp) return Sys::fail(d::EPERM_);
@@ -566,6 +600,10 @@ Sys sysctl(Ctx&, const uint64_t* a) {
     if (nl == sizeof(kProcCpuTypeName) - 1 && !memcmp(nm, kProcCpuTypeName, nl)) {
       return reply_oid(&kProcCpuType, sizeof kProcCpuType);
     }
+    if (nl == sizeof(kGradeCpuTypeName) - 1 && !memcmp(nm, kGradeCpuTypeName, nl)) {
+      int oid = kGradeCpuTypeOid;
+      return reply_oid(&oid, sizeof oid);
+    }
     if (nl == sizeof(kIfCountName) - 1 && !memcmp(nm, kIfCountName, nl)) {
       return reply_oid(kIfCountOid, sizeof kIfCountOid);
     }
@@ -612,6 +650,7 @@ Sys sysctl(Ctx&, const uint64_t* a) {
   if (n == 1 && name[0] == kResolve4Oid) return resolve4(a);
   if ((n == 1 || n == 2) && name[0] == kProcCpuType)
     return read_proc_cputype(n == 2 ? name[1] : proc::self_pid(), a[2], a[3], a[4]);
+  if (n == 1 && name[0] == kGradeCpuTypeOid) return grade_cputype(a[2], a[3], a[4], a[5]);
   if (n == 1 && name[0] == kMotionOid) return motion_value(a);
   if (n == 1 && name[0] == kLocationOid) return location_value(a, false);
   if (n == 1 && name[0] == kLocationWaitOid) return location_value(a, true);
@@ -655,6 +694,8 @@ Sys sysctlbyname(Ctx&, const uint64_t* a) {
   if (a[1] == sizeof(kResolve4Name) - 1 && !memcmp(nm, kResolve4Name, a[1])) return resolve4(a);
   if (a[1] == sizeof(kProcCpuTypeName) - 1 && !memcmp(nm, kProcCpuTypeName, a[1]))
     return read_proc_cputype(proc::self_pid(), a[2], a[3], a[4]);
+  if (a[1] == sizeof(kGradeCpuTypeName) - 1 && !memcmp(nm, kGradeCpuTypeName, a[1]))
+    return grade_cputype(a[2], a[3], a[4], a[5]);
   if (a[1] == sizeof(kMotionName) - 1 && !memcmp(nm, kMotionName, a[1])) return motion_value(a);
   if (a[1] == sizeof(kLocationName) - 1 && !memcmp(nm, kLocationName, a[1]))
     return location_value(a, false);
